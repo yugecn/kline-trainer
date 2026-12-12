@@ -645,18 +645,19 @@
     if (list.length < 10) throw new Error("too few");
     return list.slice(0, n);
   }
-  async function symbolPool() {
+  async function symbolPool(quiet) {
     var sc = DB.settings.scope;
     if (sc === "btc") return ["BTCUSDT"];
     if (sc === "btceth") return ["BTCUSDT", "ETHUSDT"];
     var n = sc === "top100" ? 100 : 30;
+    if (poolCache && Date.now() - poolCache.at >= 12 * 36e5) poolCache = null;
     if (!poolCache) { var c = Store.get("kbt_pool"); if (c && Array.isArray(c.list) && Date.now() - c.at < 12 * 36e5) poolCache = c; }
     if (poolCache && poolCache.list.length >= n) return poolCache.list.slice(0, n);
-    setLoading("load", "正在读取币安成交量排名…");
+    if (!quiet) setLoading("load", "正在读取币安成交量排名…");
     var list = null;
-    try { list = rankTickers(await fetchJSON("https://data-api.binance.vision/api/v3/ticker/24hr?type=MINI", 15000), 100); }
-    catch (e) { try { list = rankTickers(await fetchJSON("https://fapi.binance.com/fapi/v1/ticker/24hr", 15000), 100); } catch (e2) { list = null; } }
-    setLoading("load", "正在随机抽取标的与时间段…");
+    try { list = await viaSources(function (src) { return fetchJSON(src.tick, 10000).then(function (rows) { return rankTickers(rows, 100); }); }); }
+    catch (e) { list = null; }
+    if (!quiet) setLoading("load", "正在随机抽取标的与时间段…");
     if (!list) return MAJORS.slice(0, 30);
     poolCache = { list: list, at: Date.now() }; Store.set("kbt_pool", poolCache);
     return list.slice(0, n);
@@ -671,59 +672,234 @@
       return r.json();
     }).finally(function () { clearTimeout(timer); });
   }
+  var REQ_MS = 6000, CHUNK = 1000, FAST_H = 200;
   var SOURCES = [
-    { base: "https://data-api.binance.vision/api/v3/klines", lim: 1000 },
-    { base: "https://fapi.binance.com/fapi/v1/klines", lim: 1500 }
+    { id: "spot", base: "https://data-api.binance.vision/api/v3/klines", tick: "https://data-api.binance.vision/api/v3/ticker/24hr?type=MINI" },
+    { id: "fut", base: "https://fapi.binance.com/fapi/v1/klines", tick: "https://fapi.binance.com/fapi/v1/ticker/24hr" }
   ];
   function parseRow(r) { return { t: +r[0], o: +r[1], h: +r[2], l: +r[3], c: +r[4], v: +r[5] }; }
-  async function fetchFrom(src, sym, iv, start, total, minN) {
-    var out = [], t = start;
-    while (out.length < total) {
-      var lim = Math.min(src.lim, total - out.length);
-      var rows = await fetchJSON(src.base + "?symbol=" + sym + "&interval=" + iv + "&startTime=" + t + "&limit=" + lim);
-      if (!Array.isArray(rows)) throw new Error("数据格式错误");
-      if (!rows.length) break;
-      for (var i = 0; i < rows.length; i++) {
-        var o = parseRow(rows[i]);
-        if (!(o.c > 0)) continue;
-        if (!out.length || o.t > out[out.length - 1].t) out.push(o);
+  function toRow(b) { return [b.t, b.o, b.h, b.l, b.c, b.v]; }
+  function fromRow(r) { return { t: r[0], o: r[1], h: r[2], l: r[3], c: r[4], v: r[5] }; }
+
+  /* source choice: remembered response time per source, fastest first; a failure counts as a slow answer */
+  var srcLat = Store.get("kbt_srclat") || {};
+  function noteSrc(src, ms, exact) {
+    var v = ms == null ? (srcLat[src.id] || 0) + REQ_MS : exact || srcLat[src.id] == null ? ms : srcLat[src.id] * 0.5 + ms * 0.5;
+    srcLat[src.id] = Math.round(v); Store.set("kbt_srclat", srcLat);
+  }
+  function srcOrder(pref) {
+    var a = SOURCES.slice().sort(function (x, y) { return (srcLat[x.id] == null ? 1e9 : srcLat[x.id]) - (srcLat[y.id] == null ? 1e9 : srcLat[y.id]); });
+    if (pref) a = a.filter(function (s) { return s.id === pref; }).concat(a.filter(function (s) { return s.id !== pref; }));
+    return a;
+  }
+  /* on load: a tiny request to the preferred source; the other is raced only when that one is slow (>800 ms) or fails */
+  function raceSources() {
+    return new Promise(function (res) {
+      var order = srcOrder(), left = 0, raced = false, won = false;
+      function probe(src) {
+        left++;
+        var t = Date.now();
+        fetchJSON(src.base + "?symbol=BTCUSDT&interval=1d&limit=1", REQ_MS).then(function () { won = true; noteSrc(src, Date.now() - t, true); res(); }, function () { noteSrc(src, null); left--; if (src === order[0]) race(); if (!left && raced) res(); });
       }
-      t = +rows[rows.length - 1][0] + 1;
-      if (rows.length < lim) break;
+      function race() { if (won || raced) return; if (!order[1]) { res(); return; } raced = true; probe(order[1]); }
+      probe(order[0]);
+      setTimeout(race, 800);
+    });
+  }
+
+  /* persistent kline cache: IndexedDB (chunks + small LRU meta), in-memory LRU when IndexedDB is unavailable; ~40 MB cap */
+  var KCache = (function () {
+    var CAP = 40 * 1048576, LOW = 32 * 1048576, mem = new Map(), memSize = 0, meta = {}, total = 0, dbP = null;
+    function open() {
+      if (dbP) return dbP;
+      dbP = new Promise(function (res) {
+        var done = false, fin = function (db) { if (!done) { done = true; res(db); } };
+        setTimeout(function () { fin(null); }, 2000);
+        try {
+          if (!window.indexedDB) return fin(null);
+          var rq = indexedDB.open("kline-blind-trainer-cache", 1);
+          rq.onupgradeneeded = function () { var db = rq.result; ["chunks", "meta"].forEach(function (n) { if (!db.objectStoreNames.contains(n)) db.createObjectStore(n); }); };
+          rq.onerror = function () { fin(null); };
+          rq.onsuccess = function () {
+            var db = rq.result;
+            try {
+              var cur = db.transaction("meta", "readonly").objectStore("meta").openCursor();
+              cur.onsuccess = function () { var c = cur.result; if (c) { meta[c.key] = c.value; total += c.value.s || 0; c.continue(); } else fin(db); };
+              cur.onerror = function () { fin(db); };
+            } catch (e) { fin(null); }
+          };
+        } catch (e) { fin(null); }
+      });
+      return dbP;
     }
-    if (out.length < (minN == null ? HIST + 60 : minN)) throw new Error("该时段数据不足");
+    function evict(db) {
+      var keys = Object.keys(meta).sort(function (a, b) { return meta[a].a - meta[b].a; }), del = [];
+      while (total > LOW && keys.length) { var k = keys.shift(); total -= meta[k].s || 0; delete meta[k]; del.push(k); }
+      try { var tx = db.transaction(["chunks", "meta"], "readwrite"); del.forEach(function (k) { tx.objectStore("chunks").delete(k); tx.objectStore("meta").delete(k); }); } catch (e) {}
+    }
+    return {
+      get: function (k) {
+        return open().then(function (db) {
+          if (!db) { if (!mem.has(k)) return null; var v = mem.get(k); mem.delete(k); mem.set(k, v); return v.d; }
+          return new Promise(function (res) {
+            try {
+              var rq = db.transaction("chunks", "readonly").objectStore("chunks").get(k);
+              rq.onsuccess = function () {
+                var v = rq.result || null;
+                if (v && meta[k]) { meta[k].a = Date.now(); try { db.transaction("meta", "readwrite").objectStore("meta").put(meta[k], k); } catch (e) {} }
+                res(v);
+              };
+              rq.onerror = function () { res(null); };
+            } catch (e) { res(null); }
+          });
+        });
+      },
+      put: function (k, rows) {
+        var s = rows.length * 64 + 64;
+        open().then(function (db) {
+          if (!db) {
+            if (mem.has(k)) memSize -= mem.get(k).s;
+            mem.delete(k); mem.set(k, { d: rows, s: s }); memSize += s;
+            while (memSize > CAP && mem.size) { var first = mem.keys().next().value; memSize -= mem.get(first).s; mem.delete(first); }
+            return;
+          }
+          try {
+            var tx = db.transaction(["chunks", "meta"], "readwrite");
+            if (meta[k]) total -= meta[k].s || 0;
+            meta[k] = { a: Date.now(), s: s }; total += s;
+            tx.objectStore("chunks").put(rows, k); tx.objectStore("meta").put(meta[k], k);
+            if (total > CAP) tx.oncomplete = function () { evict(db); };
+          } catch (e) {}
+        });
+      }
+    };
+  })();
+
+  /* one request window: from the cache when present, else the network (6 s), cached once it is history */
+  async function getChunk(src, sym, iv, s, n, openEnd) {
+    var k = src.id + "|" + sym + "|" + iv + "|" + s + "|" + n, ms = IV_MS[iv], e = s + n * ms;
+    var hit = await KCache.get(k);
+    if (hit && Array.isArray(hit)) return { bars: hit.map(fromRow), cached: true, src: src };
+    var t = Date.now(), rows;
+    try { rows = await fetchJSON(src.base + "?symbol=" + sym + "&interval=" + iv + "&startTime=" + s + "&limit=" + n, REQ_MS); }
+    catch (err) { noteSrc(src, null); throw err; }
+    noteSrc(src, Date.now() - t);
+    if (!Array.isArray(rows)) throw new Error("数据格式错误");
+    var out = [];
+    for (var i = 0; i < rows.length; i++) {
+      var o = parseRow(rows[i]);
+      if (o.c > 0 && o.t >= s && (openEnd || o.t < e) && (!out.length || o.t > out[out.length - 1].t)) out.push(o);
+    }
+    var lastT = out.length ? out[out.length - 1].t : 0;
+    if (out.length && Math.max(openEnd ? lastT + ms : e, lastT + ms) < Date.now() - ms) KCache.put(k, out.map(toRow));
+    return { bars: out, cached: false, src: src };
+  }
+  function mergeBars(lists) {
+    var all = [].concat.apply([], lists).sort(function (a, b) { return a.t - b.t; }), out = [];
+    all.forEach(function (b) { if (!out.length || b.t > out[out.length - 1].t) out.push(b); });
     return out;
   }
-  /* page backwards with endTime: returns up to `total` bars whose open time is <= endT, oldest first */
-  async function fetchBackFrom(src, sym, iv, endT, total) {
-    var out = [], end = endT;
-    while (out.length < total) {
-      var lim = Math.min(src.lim, total - out.length);
-      var rows = await fetchJSON(src.base + "?symbol=" + sym + "&interval=" + iv + "&endTime=" + end + "&limit=" + lim);
-      if (!Array.isArray(rows)) throw new Error("数据格式错误");
-      if (!rows.length) break;
-      var chunk = [];
-      for (var i = 0; i < rows.length; i++) {
-        var o = parseRow(rows[i]);
-        if (o.c > 0 && (!out.length || o.t < out[0].t) && (!chunk.length || o.t > chunk[chunk.length - 1].t)) chunk.push(o);
-      }
-      out = chunk.concat(out);
-      end = +rows[0][0] - 1;
-      if (rows.length < lim) break;
-    }
-    return out;
-  }
-  async function viaSources(fn) {
-    var lastErr, order = SOURCES.slice();
-    if (viaSources.primaryDown) order.reverse();
+  /* try the preferred source, then the other one right away */
+  async function viaSources(fn, pref) {
+    var lastErr, order = srcOrder(pref);
     for (var i = 0; i < order.length; i++) {
-      try { return await fn(order[i]); }
-      catch (e) { lastErr = e; if (order[i] === SOURCES[0]) viaSources.primaryDown = true; }
+      try { return await fn(order[i]); } catch (e) { lastErr = e; }
     }
     throw lastErr || new Error("未知错误");
   }
-  function fetchBars(sym, iv, start, total, minN) { return viaSources(function (src) { return fetchFrom(src, sym, iv, start, total, minN); }); }
-  function fetchBack(sym, iv, endT, total) { return viaSources(function (src) { return fetchBackFrom(src, sym, iv, endT, total); }); }
+  /* `total` bars from `start`: every window computed from the interval length and requested at once */
+  function fetchBars(sym, iv, start, total, minN, pref, openEnd) {
+    var ms = IV_MS[iv], wins = [];
+    for (var o = 0; o < total; o += CHUNK) wins.push({ s: start + o * ms, n: Math.min(CHUNK, total - o) });
+    return viaSources(function (src) {
+      return Promise.all(wins.map(function (w) { return getChunk(src, sym, iv, w.s, w.n, openEnd); })).then(function (list) {
+        var out = mergeBars(list.map(function (x) { return x.bars; }));
+        if (out.length < (minN == null ? HIST + 60 : minN)) throw new Error("该时段数据不足");
+        out.src = src.id; out.cached = list.every(function (x) { return x.cached; });
+        return out;
+      });
+    }, pref);
+  }
+  /* a round's windows around the start bar t0: one fast window (last FAST_H history bars + POST forward bars) and deeper history windows */
+  function planRound(iv, t0) {
+    var ms = IV_MS[iv], fs = t0 - (FAST_H - 1) * ms, deep = [], need = PRE + 1 - FAST_H, end = fs;
+    while (need > 0) { var n = Math.min(CHUNK, need); deep.unshift({ s: end - n * ms, n: n }); end -= n * ms; need -= n; }
+    return { fast: { s: fs, n: FAST_H + POST }, deep: deep };
+  }
+  function loadWindows(sym, iv, t0) {
+    var w = planRound(iv, t0), order = srcOrder(), deepBy = {};
+    function deepFor(src) {
+      return deepBy[src.id] || (deepBy[src.id] = Promise.all(w.deep.map(function (c) { return getChunk(src, sym, iv, c.s, c.n).catch(function () { return null; }); })));
+    }
+    deepFor(order[0]);
+    var fast = getChunk(order[0], sym, iv, w.fast.s, w.fast.n).catch(function (e) {
+      if (!order[1]) throw e;
+      deepFor(order[1]);
+      return getChunk(order[1], sym, iv, w.fast.s, w.fast.n);
+    }).then(function (r) {
+      return { hist: r.bars.filter(function (b) { return b.t <= t0; }), fwd: r.bars.filter(function (b) { return b.t > t0; }), src: r.src, cached: r.cached };
+    });
+    var deep = fast.then(function (f) { return deepFor(f.src); }).then(function (list) {
+      var ok = list.filter(Boolean);
+      return { bars: mergeBars(ok.map(function (x) { return x.bars; })), cached: ok.length === list.length && ok.every(function (x) { return x.cached; }) };
+    });
+    deep.catch(function () {});
+    return { fast: fast, deep: deep };
+  }
+  /* resolves once the fast window is in (or everything, with waitDeep); `deep` then carries the rest */
+  async function fetchRoundData(sym, iv, t0, waitDeep) {
+    var L = loadWindows(sym, iv, t0), f = await L.fast, dr = null;
+    if (waitDeep || f.hist.length < MIN_PRE) dr = await L.deep;
+    var hist = dr ? mergeBars([dr.bars, f.hist]) : f.hist;
+    if (hist.length < MIN_PRE) throw new Error("该时段历史数据不足");
+    if (f.fwd.length < 60) throw new Error("该时段数据不足");
+    return { sym: sym, iv: iv, t0: t0, hist: hist, fwd: f.fwd, src: f.src.id, cached: f.cached && (!dr || dr.cached), deep: dr ? null : L.deep };
+  }
+  async function drawRound(quiet) {
+    var ivs = DB.settings.intervals, iv = ivs[Math.floor(Math.random() * ivs.length)], ms = IV_MS[iv];
+    var pool = await symbolPool(quiet), tries = 0;
+    /* a newer listing can miss the picked window; draw again a few times before giving up */
+    while (true) {
+      var sym = pool[Math.floor(Math.random() * pool.length)];
+      var lo = startOf(sym) + (MIN_PRE + 50) * ms, hi = Date.now() - (FWD + EXTRA + 5) * ms;
+      var t0 = hi > lo ? Math.floor((lo + Math.random() * (hi - lo)) / ms) * ms : lo;
+      try { return await fetchRoundData(sym, iv, t0, quiet); }
+      catch (err) { if (++tries >= 5 || (err && err.name === "AbortError")) throw err; }
+    }
+  }
+
+  /* the next round, fetched in the background while the current one is idle; its pick is saved so a reload reuses the cached bars */
+  var NEXT = null;
+  function roundSig() { return DB.settings.scope + "|" + DB.settings.intervals.join(","); }
+  function prefetch(saved) {
+    if (NEXT && NEXT.sig === roundSig()) return NEXT.p;
+    var n = { sig: roundSig() };
+    n.p = (saved ? fetchRoundData(saved.sym, saved.iv, saved.t0, true) : drawRound(true)).then(function (d) {
+      n.ready = true;
+      if (NEXT === n) Store.set("kbt_next", { sig: n.sig, sym: d.sym, iv: d.iv, t0: d.t0 });
+      return d;
+    });
+    n.p.catch(function () { if (NEXT === n) { NEXT = null; Store.set("kbt_next", null); } });
+    NEXT = n; return n.p;
+  }
+  function schedulePrefetch() {
+    clearTimeout(schedulePrefetch.t);
+    schedulePrefetch.t = setTimeout(function () {
+      var go = function () { if (!busy) prefetch(); else schedulePrefetch(); };
+      if (window.requestIdleCallback) window.requestIdleCallback(go, { timeout: 4000 }); else go();
+    }, 1500);
+  }
+  async function takeNext() {
+    var n = NEXT; NEXT = null; Store.set("kbt_next", null);
+    if (!n || n.sig !== roundSig()) return null;
+    try { var d = await n.p; d.cached = true; return d; } catch (e) { return null; }
+  }
+  setTimeout(function () {
+    raceSources().then(function () {
+      var sv = Store.get("kbt_next");
+      if (sv && sv.sig === roundSig() && sv.sym && IV_MS[sv.iv] && sv.t0 > 0) prefetch(sv); else schedulePrefetch();
+    });
+  }, 0);
 
   /* indicator cache per round: filled lazily by calcOf(), cleared when bars are appended */
   function computeInd() { return {}; }
@@ -954,12 +1130,38 @@
     if (r.morePromise) return r.morePromise;
     if (r.nb.length - 1 >= r.startCur + FWD + EXTRA) return Promise.resolve();
     r.loadingMore = true;
-    r.morePromise = fetchBars(r.symbol, r.interval, r.raw[r.raw.length - 1].t + 1, MORE, 0).then(function (bars) {
+    r.morePromise = fetchBars(r.symbol, r.interval, r.raw[r.raw.length - 1].t + 1, MORE, 0, r.src, true).then(function (bars) {
+      if (bars.src) r.src = bars.src;
       appendBars(r, bars);
       if (bars.length < MORE) { r.noMore = true; r.lastPlay = Math.min(r.lastPlay, r.nb.length - 1); }
     }).catch(function () { r.failMore = (r.failMore || 0) + 1; if (r.failMore >= 3) { r.noMore = true; r.lastPlay = Math.min(r.lastPlay, r.nb.length - 1); } })
       .then(function () { r.loadingMore = false; r.morePromise = null; renderAll(); });
     return r.morePromise;
+  }
+  /* deeper history that arrives after the round is shown: prepended with the same normalization base, every bar index shifted, view kept */
+  function prependBars(r, bars) {
+    var first = r.raw[0].t, add = bars.filter(function (b) { return b.t < first; }), k = add.length;
+    if (!k) return;
+    var lr = V === r && chart ? chart.timeScale().getVisibleLogicalRange() : null;
+    r.raw = add.concat(r.raw);
+    r.nb = r.raw.map(function (b, i) { return normBar(b, i, r.factor); });
+    r.startCur += k; r.cur += k; r.lastPlay += k;
+    if (r.judge && r.judge.at != null) r.judge.at += k;
+    (r.drawings || []).forEach(function (d) { if (d.a) d.a.i += k; if (d.b) d.b.i += k; });
+    if (r.pending && r.pending.a) r.pending.a.i += k;
+    r.ind = computeInd(r.nb); r.vavg = null;
+    if (V === r && chart) {
+      if (legIdx != null) legIdx += k;
+      setChartData(false);
+      if (lr) chart.timeScale().setVisibleLogicalRange({ from: lr.from + k, to: lr.to + k });
+      renderAll();
+    }
+    saveRoundSoon();
+  }
+  function prependWhenFree(r, bars) {
+    if (!bars || !bars.length || r !== T) return;
+    if (drag || r.pending) { setTimeout(function () { prependWhenFree(r, bars); }, 400); return; }
+    prependBars(r, bars);
   }
 
   /* ---------- app state ---------- */
@@ -1796,28 +1998,22 @@
     if (T && !T.ended && T.hasTraded) endRound("开启新片段");
     busy = true; renderAll();
     lastAction = newRound;
-    var ivs = DB.settings.intervals, iv = ivs[Math.floor(Math.random() * ivs.length)], ms = IV_MS[iv];
-    setLoading("load", "正在随机抽取标的与时间段…");
+    setLoading("load", NEXT && NEXT.ready && NEXT.sig === roundSig() ? "加载中… 已缓存" : "正在随机抽取标的与时间段…");
     try {
-      var pool = await symbolPool(), sym, back, fwd, tries = 0;
-      /* a newer listing can miss the picked window; draw again a few times before giving up */
-      while (true) {
-        sym = pool[Math.floor(Math.random() * pool.length)];
-        var lo = startOf(sym) + (MIN_PRE + 50) * ms, hi = Date.now() - (FWD + EXTRA + 5) * ms;
-        var t0 = hi > lo ? Math.floor((lo + Math.random() * (hi - lo)) / ms) * ms : lo;
-        try {
-          back = await fetchBack(sym, iv, t0, PRE + 1);
-          if (back.length < MIN_PRE) throw new Error("该时段历史数据不足");
-          fwd = await fetchBars(sym, iv, back[back.length - 1].t + 1, POST, 60);
-          break;
-        } catch (err) { if (++tries >= 5 || (err && err.name === "AbortError")) throw err; }
-      }
-      var bars = back.concat(fwd);
-      T = makeRound("round", sym, iv, bars, back.length - 1, FWD, back.length - 1, false);
-      if (fwd.length < POST) { T.noMore = true; T.lastPlay = Math.min(T.lastPlay, bars.length - 1); }
+      /* the prefetched round when there is one, else a fresh draw shown as soon as its fast window is in */
+      var d = await takeNext();
+      if (!d) d = await drawRound(false);
+      if (d.cached) setLoading("load", "加载中… 已缓存");
+      var bars = d.hist.concat(d.fwd);
+      T = makeRound("round", d.sym, d.iv, bars, d.hist.length - 1, FWD, d.hist.length - 1, false);
+      T.src = d.src;
+      if (d.fwd.length < POST) { T.noMore = true; T.lastPlay = Math.min(T.lastPlay, bars.length - 1); }
       V = T; busy = false; saveRound();
       setTool(null); resetDiscUI(); showSide();
       setChartData(true); setLoading(false); renderAll();
+      var r = T;
+      if (d.deep) d.deep.then(function (x) { prependWhenFree(r, x.bars); }).catch(function () {}).then(schedulePrefetch);
+      else schedulePrefetch();
     } catch (e) {
       busy = false; renderAll();
       setLoading("err", "原因：" + (e && e.name === "AbortError" ? "请求超时" : (e && e.message) || "网络错误"), newRound);
@@ -1842,6 +2038,7 @@
     setLoading("load", "正在加载每日一题…");
     try {
       var bars = await fetchBars(prm.sym, prm.iv, prm.start, HIST + DAILY_FWD);
+      if (bars.cached) setLoading("load", "加载中… 已缓存");
       D = makeRound("daily", prm.sym, prm.iv, bars, HIST - 1, DAILY_FWD, 0, true);
       D.date = date; D.dDir = null; D.answer = DB.daily[date] || null;
       if (D.answer) { D.cur = D.lastPlay; D.revealed = true; D.dDir = D.answer.dir; D.plan = { entry: D.answer.entry, sl: D.answer.sl, tp: D.answer.tp }; }
