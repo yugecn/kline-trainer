@@ -1968,7 +1968,7 @@
     execTrade(-p.side, q, lpx, rate, "强平");
     /* cross: every forced liquidation is a blown account; isolated: only when the balance falls under 1 U */
     if (!iso || DB.balance < 1) {
-      T.liquidated = true; T.orders = [];
+      T.liquidated = true; T.orders = []; if (!iso) T.crossLiq = true;
       toast(iso ? "爆仓！账户余额不足 1 U" : "全仓强平，账户爆仓！余额重置为 10,000 U");
       endRound("爆仓");
       return "end";
@@ -1990,7 +1990,10 @@
     if (DB.balance < 1) T.liquidated = true;
     T.orders = []; T.ended = true; T.revealed = true; T.endReason = reason; T.watch = !T.hasTraded;
     /* a round can lose at most the balance it started with */
-    var pnl = Math.max(-T.startBalance, DB.balance - T.startBalance); T.pnl = pnl;
+    var pnl = Math.max(-T.startBalance, DB.balance - T.startBalance);
+    /* a cross-margin liquidation forfeits the remaining margin: the round loses its whole starting balance */
+    if (T.crossLiq) pnl = -T.startBalance;
+    T.pnl = pnl;
     var st = DB.stats, se = DB.session;
     st.rounds++; se.n++;
     if (T.hasTraded) { st.traded++; se.traded++; if (pnl > 0) { st.wins++; se.wins++; } }
@@ -1998,7 +2001,7 @@
     if (T.liquidated) { st.liqs++; se.liqs++; }
     var rs = T.trades.filter(function (t) { return t.r != null; });
     T.rSum = rs.length ? rs.reduce(function (s, t) { return s + t.r; }, 0) : null;
-    T.hist = { at: Date.now(), symbol: T.symbol, interval: T.interval, start: T.raw[T.startCur].t, end: T.raw[T.cur].t, bars: T.cur - T.startCur, pnl: pnl, fees: T.fees, r: T.rSum, liq: T.liquidated, watch: T.watch, judge: { market: T.judge.market, dir: T.judge.dir, reason: T.judge.reason }, trades: T.trades };
+    T.hist = { at: Date.now(), symbol: T.symbol, interval: T.interval, start: T.raw[T.startCur].t, end: T.raw[T.cur].t, bars: T.cur - T.startCur, pnl: pnl, fees: T.fees, r: T.rSum, liq: T.liquidated, crossLiq: !!T.crossLiq, watch: T.watch, judge: { market: T.judge.market, dir: T.judge.dir, reason: T.judge.reason }, trades: T.trades };
     DB.history.unshift(T.hist);
     if (DB.history.length > 500) DB.history.length = 500;
     if (T.liquidated) { DB.balance = INIT; resetOrderInputs(); }
@@ -2190,7 +2193,7 @@
         (r.watch ? '<div class="x-settle">观望</div><p>这一局没有成交，记为观望。</p>' : '<div class="x-settle ' + cls(h.pnl) + '">' + fmtU(h.pnl, true) + " U</div>") +
         '<div class="x-reveal">' + fmtPct((h.pnl / r.startBalance) * 100, true) + " · 本局 R " + fmtR(h.r) + " · 经过 " + h.bars + " 根</div>" +
         '<p>揭晓：<b>' + r.symbol + "</b> · " + IV_CN[r.interval] + " · " + dateStr(h.start, true) + " 至 " + dateStr(h.end, true) + "</p>" +
-        (r.liquidated ? '<div class="x-bust">账户爆仓了。余额已经重新给到 10,000 U，爆仓次数记在统计里。</div>' : "") +
+        (r.liquidated ? '<div class="x-bust">账户爆仓了。' + (h.crossLiq ? "全仓强平，剩余保证金全部没收，本局按开局余额全额亏损。" : "") + '余额已经重新给到 10,000 U，爆仓次数记在统计里。</div>' : "") +
         '<div class="x-big"><div><span>手续费</span><b>' + fmtU(h.fees) + ' U</b></div><div><span>成交笔数</span><b>' + r.fills.length + '</b></div><div><span>判断</span><b style="font-family: inherit; font-size: 14px">' + (r.judge.market || "—") + (r.judge.dir ? " · " + (r.judge.dir === 1 ? "做多" : "做空") : "") + "</b></div></div>" +
         (r.judge.reason ? "<p>进场依据：<b>" + esc(r.judge.reason) + "</b></p>" : "") +
         (trades ? '<h3>交易</h3><ul class="x-list">' + trades + "</ul>" : "") +
