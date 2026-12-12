@@ -1,0 +1,1479 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>K线盲测训练器</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap"
+    />
+    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="charts.css" />
+    <style>
+      :root, :root[data-theme] { color-scheme: dark; }
+      [hidden] { display: none !important; }
+      :root { --x-blue: #4c8dff; --x-up: var(--fill-system-green); --x-down: var(--fill-system-red); }
+      html, body { height: 100%; }
+      body { overflow: hidden; }
+      .x-app { display: grid; grid-template-rows: auto auto minmax(0, 1fr); height: 100vh; height: 100dvh; font-variant-numeric: tabular-nums; }
+      .x-top { display: flex; align-items: center; gap: 16px; padding: 8px 12px; border-bottom: 1px solid var(--stroke-primary); min-width: 0; }
+      .x-brand { display: flex; flex-direction: column; gap: 2px; flex: none; }
+      .x-brand b { font: var(--type-label); }
+      .x-brand span { font: var(--type-caption); color: var(--text-secondary); }
+      .x-stats { display: flex; gap: 18px; overflow-x: auto; flex: 1; min-width: 0; scrollbar-width: none; }
+      .x-stat { display: flex; flex-direction: column; gap: 2px; flex: none; }
+      .x-stat span { font: var(--type-caption); color: var(--text-secondary); white-space: nowrap; }
+      .x-stat b { font: var(--type-label); white-space: nowrap; }
+      .x-topbtns { display: flex; gap: 6px; flex: none; }
+      .x-pos { color: var(--x-up); }
+      .x-neg { color: var(--x-down); }
+      .x-muted { color: var(--text-secondary); font: var(--type-caption); }
+      .x-note { padding: 6px 12px; font: var(--type-caption); color: var(--text-primary); background: var(--stroke-system-orange); border-bottom: 1px solid var(--stroke-primary); }
+      .x-body { display: grid; grid-template-columns: minmax(0, 1fr) 340px; min-height: 0; }
+      .x-main { display: grid; grid-template-rows: auto minmax(0, 1fr) auto 230px; min-height: 0; min-width: 0; border-right: 1px solid var(--stroke-primary); }
+      .x-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 12px; }
+      .x-bar + .x-bar { border-top: 1px solid var(--stroke-secondary); }
+      .x-sep { width: 1px; align-self: stretch; background: var(--stroke-primary); margin-inline: 4px; }
+      .x-chartbox { position: relative; min-height: 0; border-top: 1px solid var(--stroke-secondary); touch-action: none; }
+      #chart { position: absolute; inset: 0; }
+      #overlay { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
+      .x-chartbox.x-cross, .x-chartbox.x-cross * { cursor: crosshair !important; }
+      .x-chartbox.x-ns, .x-chartbox.x-ns * { cursor: ns-resize !important; }
+      .x-loading { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; background: var(--mat-agent); -webkit-backdrop-filter: var(--ui-blur); backdrop-filter: var(--ui-blur); text-align: center; padding: 24px; }
+      .x-loading[hidden] { display: none; }
+      .x-loading div { display: grid; gap: 12px; justify-items: center; max-width: 420px; }
+      .x-spin { width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--stroke-primary); border-top-color: var(--text-primary); animation: x-spin 0.8s linear infinite; }
+      @keyframes x-spin { to { transform: rotate(360deg); } }
+      .x-reveal { position: absolute; top: 8px; left: 8px; z-index: 4; padding: 8px 12px; border-radius: var(--r-s); background: var(--mat-agent); -webkit-backdrop-filter: var(--ui-blur); backdrop-filter: var(--ui-blur); border: 1px solid var(--stroke-primary); font: var(--type-small); max-width: calc(100% - 90px); }
+      .x-reveal b { font: var(--type-label); }
+      .x-tool[aria-pressed="true"], .x-seg button[aria-pressed="true"] { background: var(--fill-primary); color: var(--text-primary-on); border-color: var(--fill-primary); }
+      .btn:disabled, .x-seg button:disabled, .x-long:disabled, .x-short:disabled { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
+      button.btn { cursor: pointer; }
+      kbd { font: var(--type-caption); color: var(--text-secondary); }
+      .x-select, .x-input, .x-area { font: var(--type-small); color: var(--text-primary); background: var(--fill-primary-on); border: 1px solid var(--stroke-primary); border-radius: var(--r-s); padding: 5px 10px; min-height: 30px; min-width: 0; }
+      .x-input { width: 100%; }
+      .x-area { width: 100%; min-height: 64px; resize: vertical; font: var(--type-small); }
+      .x-input:focus, .x-area:focus, .x-select:focus { outline: 2px solid var(--x-blue); outline-offset: -1px; }
+      .x-tabs { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; border-top: 1px solid var(--stroke-primary); }
+      .x-tablist { display: flex; gap: 4px; padding: 6px 12px 0; overflow-x: auto; }
+      .x-tablist button { font: var(--type-label); color: var(--text-secondary); background: none; border: 0; border-bottom: 2px solid transparent; padding: 6px 10px; min-height: 36px; cursor: pointer; white-space: nowrap; }
+      .x-tablist button[aria-selected="true"] { color: var(--text-primary); border-bottom-color: var(--text-primary); }
+      .x-tabbody { overflow: auto; padding: 4px 12px 12px; min-height: 0; }
+      .x-table th, .x-table td { padding: 7px 10px; white-space: nowrap; vertical-align: middle; }
+      .x-table td .btn { min-height: 26px; padding: 2px 8px; }
+      .x-empty { padding: 16px 0; color: var(--text-secondary); font: var(--type-small); }
+      .x-side { overflow-y: auto; padding: 12px; display: grid; gap: 12px; align-content: start; min-height: 0; }
+      .x-panel { background: var(--fill-tertiary); border-radius: var(--r-m); padding: 14px; display: grid; gap: 10px; }
+      .x-panel h3 { font: var(--type-label); display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+      .x-panel h3 small { font: var(--type-caption); color: var(--text-secondary); }
+      .x-panel h4 { font: var(--type-tag); color: var(--text-secondary); margin: 4px 0 0; }
+      .x-seg { display: flex; flex-wrap: wrap; gap: 4px; }
+      .x-seg button { flex: 1 1 0; font: var(--type-tag); color: var(--text-primary); background: var(--fill-primary-on); border: 1px solid var(--stroke-primary); border-radius: var(--r-s); min-height: 32px; padding: 4px 6px; cursor: pointer; white-space: nowrap; }
+      .x-field { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; align-items: center; gap: 8px; font: var(--type-small); color: var(--text-secondary); }
+      .x-field output { font: var(--type-label); color: var(--text-primary); min-width: 44px; text-align: right; }
+      .x-field input[type="range"] { width: 100%; accent-color: var(--text-primary); }
+      .x-dual { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+      .x-long, .x-short { font: var(--type-body-strong); color: #fff; border: 0; border-radius: var(--r-s); min-height: 44px; cursor: pointer; }
+      .x-long { background: color-mix(in srgb, var(--fill-system-green) 72%, #000); }
+      .x-short { background: color-mix(in srgb, var(--fill-system-red) 72%, #000); }
+      .x-gate { font: var(--type-caption); color: color-mix(in srgb, var(--fill-system-orange) 75%, #fff); }
+      .x-gate:empty { display: none; }
+      .x-kv { display: grid; grid-template-columns: auto auto; gap: 4px 12px; margin: 0; font: var(--type-small); }
+      .x-kv dt { color: var(--text-secondary); }
+      .x-kv dd { margin: 0; text-align: right; font-weight: var(--weight-medium); }
+      .x-steplabel { display: inline-flex; align-items: center; gap: 6px; font: var(--type-tag); }
+      .x-steplabel i { font-style: normal; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--fill-primary); color: var(--text-primary-on); font-size: 12px; }
+      .x-steplabel.is-done i { background: var(--x-up); color: #fff; }
+      .x-swatch { display: inline-block; width: 10px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 4px; }
+      .x-modal { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 16px; background: rgb(0 0 0 / 0.55); }
+      .x-modal[hidden] { display: none; }
+      .x-modalbox { background: var(--fill-primary-on); border: 1px solid var(--stroke-primary); border-radius: var(--r-l); box-shadow: var(--ui-shadow); padding: 20px; width: min(520px, 100%); max-height: calc(100dvh - 32px); overflow: auto; display: grid; gap: 14px; }
+      .x-modalbox h2 { font: var(--type-heading); }
+      .x-modalbox .x-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+      .x-big { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
+      .x-big div { background: var(--fill-tertiary); border-radius: var(--r-s); padding: 10px 12px; display: grid; gap: 2px; }
+      .x-big span { font: var(--type-caption); color: var(--text-secondary); }
+      .x-big b { font: var(--type-heading); }
+      .x-check { display: flex; align-items: center; gap: 8px; font: var(--type-small); min-height: 32px; }
+      .x-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 60; background: var(--fill-primary); color: var(--text-primary-on); font: var(--type-label); padding: 10px 16px; border-radius: var(--r-pill); box-shadow: var(--ui-shadow); max-width: calc(100% - 32px); text-align: center; }
+      .x-toast[hidden] { display: none; }
+      .x-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; font: var(--type-small); }
+      .x-list li { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--stroke-secondary); }
+      .x-stack { display: grid; gap: 12px; }
+      .x-stack--tight { gap: 10px; }
+      .x-stack[hidden], .x-field[hidden], .x-panel[hidden] { display: none; }
+      .x-grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; padding-top: 8px; }
+      @media (max-width: 900px) {
+        body { overflow: auto; }
+        .x-app { height: auto; grid-template-rows: auto auto auto; }
+        .x-top { flex-wrap: wrap; }
+        .x-stats { order: 3; flex-basis: 100%; }
+        .x-body { grid-template-columns: minmax(0, 1fr); }
+        .x-main { grid-template-rows: auto 58vh auto auto; border-right: 0; }
+        .x-tabbody { max-height: 360px; }
+        .x-side { overflow: visible; border-top: 1px solid var(--stroke-primary); }
+        .x-bar .btn, .x-select { min-height: var(--tap); }
+        .x-seg button, .x-tablist button { min-height: var(--tap); }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="x-app" id="top">
+      <header class="x-top">
+        <div class="x-brand"><b>K线盲测训练器</b><span id="modeTag">训练模式</span></div>
+        <div class="x-stats" aria-label="账户与统计">
+          <div class="x-stat"><span>初始资金</span><b>10,000 U</b></div>
+          <div class="x-stat"><span>账户权益</span><b id="sEq">—</b></div>
+          <div class="x-stat"><span>本局盈亏</span><b id="sRound">—</b></div>
+          <div class="x-stat"><span>本组进度</span><b id="sSess">—</b></div>
+          <div class="x-stat"><span>总局数</span><b id="sTotal">—</b></div>
+          <div class="x-stat"><span>胜率</span><b id="sWin">—</b></div>
+          <div class="x-stat"><span>累计盈亏</span><b id="sPnl">—</b></div>
+          <div class="x-stat"><span>累计手续费</span><b id="sFee">—</b></div>
+          <div class="x-stat"><span>爆仓次数</span><b id="sLiq">—</b></div>
+          <div class="x-stat"><span>平均R</span><b id="sAvgR">—</b></div>
+        </div>
+        <div class="x-topbtns">
+          <button class="btn" type="button" id="btnDaily">每日一题</button>
+          <button class="btn" type="button" id="btnSettings">设置</button>
+        </div>
+      </header>
+      <div class="x-note" id="storeNote" hidden>浏览器存储不可用，进度只保存在本次打开中。请在 设置 → 导出数据 手动保存。</div>
+      <div class="x-body">
+        <section class="x-main" aria-label="图表">
+          <div class="x-bar">
+            <button class="btn x-tool" type="button" data-tool="h" aria-pressed="false">水平线</button>
+            <button class="btn x-tool" type="button" data-tool="trend" aria-pressed="false">趋势线</button>
+            <button class="btn x-tool" type="button" data-tool="fib" aria-pressed="false">斐波那契回撤</button>
+            <button class="btn" type="button" id="tUndo">撤销</button>
+            <button class="btn" type="button" id="tClear">清除</button>
+            <button class="btn" type="button" id="tFit">适应屏幕</button>
+            <span class="x-sep"></span>
+            <button class="btn x-tool" type="button" data-ind="ma20" aria-pressed="false"><i class="x-swatch" style="background: var(--chart-5)"></i>MA20</button>
+            <button class="btn x-tool" type="button" data-ind="ma60" aria-pressed="false"><i class="x-swatch" style="background: var(--chart-4)"></i>MA60</button>
+            <button class="btn x-tool" type="button" data-ind="ema20" aria-pressed="false"><i class="x-swatch" style="background: var(--chart-6)"></i>EMA20</button>
+            <button class="btn x-tool" type="button" data-ind="vol" aria-pressed="false">成交量</button>
+          </div>
+          <div class="x-chartbox" id="chartbox">
+            <div id="chart"></div>
+            <canvas id="overlay"></canvas>
+            <div class="x-reveal" id="reveal" hidden></div>
+            <div class="x-loading" id="loading"><div><span class="x-spin"></span><p>正在加载行情…</p></div></div>
+          </div>
+          <div class="x-bar">
+            <button class="btn" type="button" id="pNext">下一根 <kbd>空格 / →</kbd></button>
+            <button class="btn" type="button" id="pPlay">播放</button>
+            <select class="x-select" id="pSpeed" aria-label="播放速度">
+              <option value="500">0.5秒/根</option>
+              <option value="250">0.25秒/根</option>
+              <option value="100">0.1秒/根</option>
+            </select>
+            <button class="btn" type="button" id="pEnd">结束本局</button>
+            <button class="btn" type="button" id="pNew">新片段</button>
+            <button class="btn" type="button" id="pMore">揭晓后300根</button>
+            <span class="x-sep"></span>
+            <label class="x-muted" for="selIv">周期</label>
+            <select class="x-select" id="selIv" aria-label="周期">
+              <option value="5m">5分钟</option>
+              <option value="15m">15分钟</option>
+              <option value="1h">1小时</option>
+              <option value="4h">4小时</option>
+              <option value="1d">1天</option>
+            </select>
+            <span class="x-muted" id="roundInfo"></span>
+          </div>
+          <div class="x-tabs">
+            <div class="x-tablist" role="tablist">
+              <button type="button" role="tab" data-tab="pos" aria-selected="true">持仓</button>
+              <button type="button" role="tab" data-tab="ord" aria-selected="false">委托</button>
+              <button type="button" role="tab" data-tab="fills" aria-selected="false">成交记录</button>
+              <button type="button" role="tab" data-tab="review" aria-selected="false">本局复盘</button>
+            </div>
+            <div class="x-tabbody" id="tabBody" role="tabpanel"></div>
+          </div>
+        </section>
+
+        <aside class="x-side" aria-label="交易面板">
+          <div id="tradeSide" class="x-stack">
+            <section class="x-panel" id="orderPanel">
+              <h3>下单 <small id="availTxt">可用 —</small></h3>
+              <div class="x-seg" id="ordType">
+                <button type="button" data-v="market" aria-pressed="true">市价</button>
+                <button type="button" data-v="limit" aria-pressed="false">限价</button>
+              </div>
+              <label class="x-field" id="limitRow" hidden><span>限价</span><input class="x-input" id="inLimit" type="number" step="any" inputmode="decimal" /><span></span></label>
+              <label class="x-field"><span>杠杆</span><input id="inLev" type="range" min="1" max="125" step="1" /><output id="levOut">20x</output></label>
+              <label class="x-field"><span>保证金 U</span><input class="x-input" id="inMargin" type="number" min="0" step="any" inputmode="decimal" placeholder="输入保证金" /><span></span></label>
+              <div class="x-seg" id="quickPct">
+                <button type="button" data-v="10">10%</button>
+                <button type="button" data-v="25">25%</button>
+                <button type="button" data-v="50">50%</button>
+                <button type="button" data-v="75">75%</button>
+                <button type="button" data-v="100">100%</button>
+              </div>
+              <label class="x-field" id="oTpRow"><span>止盈</span><input class="x-input" id="inOTp" type="number" step="any" inputmode="decimal" placeholder="可选" /><span></span></label>
+              <label class="x-field" id="oSlRow"><span>止损</span><input class="x-input" id="inOSl" type="number" step="any" inputmode="decimal" placeholder="可选" /><span></span></label>
+              <p class="x-muted" id="ordCalc">名义价值 —</p>
+              <div class="x-dual">
+                <button class="x-long" type="button" id="bLong">做多</button>
+                <button class="x-short" type="button" id="bShort">做空</button>
+              </div>
+              <p class="x-gate" id="gateMsg"></p>
+            </section>
+
+            <section class="x-panel" id="posPanel">
+              <h3>持仓管理 <small id="posBrief">无持仓</small></h3>
+              <label class="x-field"><span>止盈</span><input class="x-input" id="inTp" type="number" step="any" inputmode="decimal" placeholder="未设置" /><span></span></label>
+              <label class="x-field"><span>止损</span><input class="x-input" id="inSl" type="number" step="any" inputmode="decimal" placeholder="未设置" /><span></span></label>
+              <button class="btn" type="button" id="bTpSl">更新止盈止损</button>
+              <div class="x-seg" id="closePct">
+                <button type="button" data-v="25">平25%</button>
+                <button type="button" data-v="50">平50%</button>
+                <button type="button" data-v="75">平75%</button>
+                <button type="button" data-v="100">全部平仓</button>
+              </div>
+            </section>
+
+            <section class="x-panel" id="discPanel">
+              <h3>纪律模式 <small id="waitCnt"></small></h3>
+              <div id="discOff" hidden>
+                <p class="x-muted">纪律模式已关闭，可自由下单。</p>
+                <button class="btn" type="button" id="bDiscOn">开启纪律模式</button>
+              </div>
+              <div id="discOn" class="x-stack x-stack--tight">
+                <span class="x-steplabel" id="step1Lbl"><i>1</i>判断</span>
+                <div class="x-seg" id="mktSeg">
+                  <button type="button" data-v="上涨趋势">上涨趋势</button>
+                  <button type="button" data-v="下跌趋势">下跌趋势</button>
+                  <button type="button" data-v="震荡">震荡</button>
+                  <button type="button" data-v="无序">无序</button>
+                </div>
+                <div class="x-seg" id="dirSeg">
+                  <button type="button" data-v="1">做多</button>
+                  <button type="button" data-v="-1">做空</button>
+                </div>
+                <p class="x-gate" id="mktMsg"></p>
+                <label class="x-muted" for="inReason">入场理由（需可复现，至少10个字）</label>
+                <textarea class="x-area" id="inReason" placeholder="例：回踩 MA20 不破，出现阳包阴，放量突破前高"></textarea>
+                <div class="x-row" style="display: flex; gap: 8px; align-items: center">
+                  <button class="btn" type="button" id="bJudge">确认判断</button>
+                  <button class="btn" type="button" id="bRejudge">重新判断</button>
+                  <span class="x-muted" id="reasonCnt"></span>
+                </div>
+                <span class="x-steplabel" id="step2Lbl"><i>2</i>计划 <span class="x-muted">图上拖动三条线，或直接输入</span></span>
+                <label class="x-field"><span><i class="x-swatch" style="background: var(--x-blue)"></i>入场</span><input class="x-input" id="plEntry" type="number" step="any" inputmode="decimal" /><span></span></label>
+                <label class="x-field"><span><i class="x-swatch" style="background: var(--x-down)"></i>止损</span><input class="x-input" id="plSl" type="number" step="any" inputmode="decimal" /><span></span></label>
+                <label class="x-field"><span><i class="x-swatch" style="background: var(--x-up)"></i>目标</span><input class="x-input" id="plTp" type="number" step="any" inputmode="decimal" /><span></span></label>
+                <label class="x-field"><span>风险 %</span><input class="x-input" id="plRisk" type="number" min="0.05" max="100" step="0.1" inputmode="decimal" /><span></span></label>
+                <dl class="x-kv" id="plStats"></dl>
+                <p class="x-gate" id="planMsg"></p>
+                <button class="btn" type="button" id="bPlan">按计划下单</button>
+              </div>
+            </section>
+          </div>
+
+          <div id="dailySide" class="x-stack" hidden>
+            <section class="x-panel">
+              <h3>每日一题 <small id="dDate"></small></h3>
+              <p class="x-muted">同一天所有人看到同一段 150 根 15 分钟 K 线。提交后锁定答案，再揭晓后 500 根。</p>
+              <h4>方向</h4>
+              <div class="x-seg" id="dDir">
+                <button type="button" data-v="up">看涨</button>
+                <button type="button" data-v="down">看跌</button>
+                <button type="button" data-v="wait">观望</button>
+              </div>
+              <h4>计划（可选，三项都填才计 R）</h4>
+              <label class="x-field"><span><i class="x-swatch" style="background: var(--x-blue)"></i>入场</span><input class="x-input" id="dEntry" type="number" step="any" inputmode="decimal" /><span></span></label>
+              <label class="x-field"><span><i class="x-swatch" style="background: var(--x-down)"></i>止损</span><input class="x-input" id="dSl" type="number" step="any" inputmode="decimal" /><span></span></label>
+              <label class="x-field"><span><i class="x-swatch" style="background: var(--x-up)"></i>目标</span><input class="x-input" id="dTp" type="number" step="any" inputmode="decimal" /><span></span></label>
+              <button class="btn" type="button" id="dLines">在图上放置计划线</button>
+              <label class="x-muted" for="dReason">理由（可选）</label>
+              <textarea class="x-area" id="dReason"></textarea>
+              <p class="x-gate" id="dMsg"></p>
+              <button class="x-long" type="button" id="dSubmit">提交答案（提交后不可修改）</button>
+              <div id="dResult"></div>
+              <button class="btn" type="button" id="dBack">返回训练</button>
+            </section>
+            <section class="x-panel">
+              <h3>往期答题</h3>
+              <ul class="x-list" id="dHist"></ul>
+            </section>
+          </div>
+        </aside>
+      </div>
+    </div>
+
+    <div class="x-modal" id="modal" hidden><div class="x-modalbox" id="modalBox" role="dialog" aria-modal="true"></div></div>
+    <div class="x-toast" id="toast" hidden role="status"></div>
+    <input type="file" id="fileIn" accept="application/json,.json" hidden />
+
+    <script src="ui.js"></script>
+    <script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+    <script>
+(function () {
+  "use strict";
+  document.documentElement.setAttribute("data-theme", "dark");
+  var $ = function (id) { return document.getElementById(id); };
+
+  /* ---------- constants ---------- */
+  var SYMBOLS = ["BTCUSDT","ETHUSDT","SOLUSDT","BNBUSDT","XRPUSDT","DOGEUSDT","ADAUSDT","AVAXUSDT","LINKUSDT","LTCUSDT","DOTUSDT","TRXUSDT","BCHUSDT","ATOMUSDT","NEARUSDT","FILUSDT","ETCUSDT","UNIUSDT","APTUSDT","ARBUSDT","OPUSDT","SUIUSDT"];
+  var LATE = { APTUSDT: 1, ARBUSDT: 1, OPUSDT: 1, SUIUSDT: 1 };
+  var IV_MS = { "5m": 3e5, "15m": 9e5, "1h": 36e5, "4h": 144e5, "1d": 864e5 };
+  var IV_CN = { "5m": "5分钟", "15m": "15分钟", "1h": "1小时", "4h": "4小时", "1d": "1天" };
+  var HIST = 150, FWD = 1000, EXTRA = 300, DAILY_FWD = 500, INIT = 10000;
+  var TAKER = 0.0005, MAKER = 0.0002, MMR = 0.005, SESSION = 20;
+  var KEY = "kline-blind-trainer-v1";
+
+  /* ---------- storage with in-memory fallback ---------- */
+  var Store = (function () {
+    var ok = false, mem = {};
+    try { var k = "__kbt"; window.localStorage.setItem(k, "1"); window.localStorage.removeItem(k); ok = true; } catch (e) { ok = false; }
+    return {
+      ok: ok,
+      get: function (k) {
+        try { if (ok) { var v = window.localStorage.getItem(k); if (v != null) return JSON.parse(v); } } catch (e) {}
+        try { return k in mem ? JSON.parse(mem[k]) : null; } catch (e) { return null; }
+      },
+      set: function (k, v) {
+        var s = JSON.stringify(v); mem[k] = s;
+        try { if (ok) window.localStorage.setItem(k, s); } catch (e) {}
+      }
+    };
+  })();
+
+  function defaults() {
+    return {
+      v: 1, balance: INIT,
+      settings: { discipline: true, leverage: 20, risk: 1, ma20: true, ma60: true, ema20: false, vol: true, interval: "15m", speed: 250 },
+      stats: { rounds: 0, traded: 0, wins: 0, pnl: 0, fees: 0, liqs: 0, rSum: 0, rCount: 0, rWins: 0, selfYes: 0, selfNo: 0, selfPart: 0 },
+      session: { idx: 1, n: 0, traded: 0, wins: 0, pnl: 0, fees: 0, liqs: 0, rSum: 0, rCount: 0 },
+      sessions: [], history: [], daily: {}
+    };
+  }
+  function mergeDB(d, s) {
+    if (!s || typeof s !== "object") return d;
+    Object.keys(s).forEach(function (k) {
+      if (d[k] && typeof d[k] === "object" && !Array.isArray(d[k]) && s[k] && typeof s[k] === "object" && !Array.isArray(s[k])) Object.assign(d[k], s[k]);
+      else if (s[k] !== undefined) d[k] = s[k];
+    });
+    if (!(d.balance > 0) && d.balance !== 0) d.balance = INIT;
+    if (!IV_MS[d.settings.interval]) d.settings.interval = "15m";
+    return d;
+  }
+  var DB = mergeDB(defaults(), Store.get(KEY));
+  function save() { Store.set(KEY, DB); }
+
+  /* ---------- helpers ---------- */
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+  function num(v) { var x = parseFloat(v); return isFinite(x) ? x : null; }
+  function fmtU(n, sign) {
+    if (n == null || !isFinite(n)) return "—";
+    var s = Math.abs(n).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return (n < 0 ? "-" : sign && n > 0 ? "+" : "") + s;
+  }
+  function fmtPct(n, sign) { if (n == null || !isFinite(n)) return "—"; return (n < 0 ? "-" : sign && n > 0 ? "+" : "") + Math.abs(n).toFixed(2) + "%"; }
+  function fmtR(n) { if (n == null || !isFinite(n)) return "—"; return (n > 0 ? "+" : n < 0 ? "-" : "") + Math.abs(n).toFixed(2) + "R"; }
+  function cls(n) { return n > 0 ? "x-pos" : n < 0 ? "x-neg" : ""; }
+  function fmtN(p) { if (p == null || !isFinite(p)) return "—"; return Math.abs(p) >= 10 ? p.toFixed(2) : p.toFixed(4); }
+  function fmtReal(p) {
+    if (p == null || !isFinite(p)) return "—";
+    var a = Math.abs(p);
+    return p.toFixed(a >= 1000 ? 1 : a >= 100 ? 2 : a >= 1 ? 4 : a >= 0.01 ? 5 : 7);
+  }
+  function round4(p) { return Math.round(p * 10000) / 10000; }
+  function dateStr(ms, withTime) {
+    var d = new Date(ms);
+    var s = d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+    return withTime ? s + " " + pad(d.getHours()) + ":" + pad(d.getMinutes()) : s;
+  }
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function sideCN(s) { return s === 1 ? "多" : "空"; }
+  var toastTimer;
+  function toast(msg) {
+    var t = $("toast"); t.textContent = msg; t.hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.hidden = true; }, 2600);
+  }
+
+  /* ---------- PRNG for the daily puzzle ---------- */
+  function xmur3(str) {
+    var h = 1779033703 ^ str.length;
+    for (var i = 0; i < str.length; i++) { h = Math.imul(h ^ str.charCodeAt(i), 3432918353); h = (h << 13) | (h >>> 19); }
+    return function () { h = Math.imul(h ^ (h >>> 16), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); return (h ^= h >>> 16) >>> 0; };
+  }
+  function mulberry32(a) {
+    return function () { a |= 0; a = (a + 0x6d2b79f5) | 0; var t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  }
+  function todayStr() { var d = new Date(); return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
+  function safeStart(sym) { return LATE[sym] ? Date.UTC(2023, 5, 1) : Date.UTC(2021, 0, 1); }
+
+  /* ---------- data ---------- */
+  function fetchJSON(url, ms) {
+    var ac = typeof AbortController !== "undefined" ? new AbortController() : null;
+    var timer = setTimeout(function () { if (ac) ac.abort(); }, ms || 12000);
+    return fetch(url, ac ? { signal: ac.signal } : {}).then(function (r) {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    }).finally(function () { clearTimeout(timer); });
+  }
+  var SOURCES = [
+    { base: "https://data-api.binance.vision/api/v3/klines", lim: 1000 },
+    { base: "https://fapi.binance.com/fapi/v1/klines", lim: 1500 }
+  ];
+  async function fetchFrom(src, sym, iv, start, total) {
+    var out = [], t = start;
+    while (out.length < total) {
+      var lim = Math.min(src.lim, total - out.length);
+      var rows = await fetchJSON(src.base + "?symbol=" + sym + "&interval=" + iv + "&startTime=" + t + "&limit=" + lim);
+      if (!Array.isArray(rows)) throw new Error("数据格式错误");
+      if (!rows.length) break;
+      for (var i = 0; i < rows.length; i++) {
+        var r = rows[i];
+        var o = { t: +r[0], o: +r[1], h: +r[2], l: +r[3], c: +r[4], v: +r[5] };
+        if (!(o.c > 0)) continue;
+        if (!out.length || o.t > out[out.length - 1].t) out.push(o);
+      }
+      t = +rows[rows.length - 1][0] + 1;
+      if (rows.length < lim) break;
+    }
+    if (out.length < HIST + 60) throw new Error("该时段数据不足");
+    return out;
+  }
+  async function fetchBars(sym, iv, start, total) {
+    var lastErr, order = SOURCES.slice();
+    if (fetchBars.primaryDown) order.reverse();
+    for (var i = 0; i < order.length; i++) {
+      try { return await fetchFrom(order[i], sym, iv, start, total); }
+      catch (e) { lastErr = e; if (order[i] === SOURCES[0]) fetchBars.primaryDown = true; }
+    }
+    throw lastErr || new Error("未知错误");
+  }
+
+  function computeInd(nb) {
+    var ma20 = [], ma60 = [], ema20 = [], s20 = 0, s60 = 0, e = null, k = 2 / 21;
+    for (var i = 0; i < nb.length; i++) {
+      var c = nb[i].close;
+      s20 += c; s60 += c;
+      if (i >= 20) s20 -= nb[i - 20].close;
+      if (i >= 60) s60 -= nb[i - 60].close;
+      ma20.push(i >= 19 ? s20 / 20 : null);
+      ma60.push(i >= 59 ? s60 / 60 : null);
+      if (i === 19) e = s20 / 20; else if (i > 19) e = c * k + e * (1 - k);
+      ema20.push(i >= 19 ? e : null);
+    }
+    return { ma20: ma20, ma60: ma60, ema20: ema20 };
+  }
+  function makeRound(mode, sym, iv, bars, fwd) {
+    var f = bars[0].c;
+    var nb = bars.map(function (b, i) {
+      return { time: (i + 1) * 60, open: (b.o / f) * 100, high: (b.h / f) * 100, low: (b.l / f) * 100, close: (b.c / f) * 100, v: b.v };
+    });
+    return {
+      mode: mode, symbol: sym, interval: iv, raw: bars, nb: nb, factor: f, ind: computeInd(nb),
+      startCur: HIST - 1, cur: HIST - 1, lastPlay: Math.min(HIST - 1 + fwd, bars.length - 1),
+      ended: false, revealed: false, moreShown: false,
+      pos: null, orders: [], fills: [], realized: 0, fees: 0, startBalance: DB.balance,
+      hasTraded: false, liquidated: false,
+      judge: { market: null, dir: null, reason: "", at: null },
+      plan: { entry: null, sl: null, tp: null },
+      trades: [], drawings: [], pending: null, nextId: 1
+    };
+  }
+
+  /* ---------- app state ---------- */
+  var T = null;        // the training round
+  var D = null;        // the daily puzzle round
+  var V = null;        // the round on screen
+  var busy = false, playTimer = null, curLev = DB.settings.leverage, ordType = "market";
+  var tool = null, drag = null, hover = null, tab = "pos", lastAction = null;
+
+  /* ---------- chart ---------- */
+  var chart, candle, volS, lineS = {}, priceLines = [], COL = {};
+  function tok(name, fallback) {
+    var p = document.createElement("span"); p.style.color = "var(" + name + ")"; document.body.appendChild(p);
+    var c = getComputedStyle(p).color; p.remove();
+    return c && c.indexOf("rgb") === 0 ? c : fallback;
+  }
+  function alpha(c, a) {
+    var m = /rgba?\(([^)]+)\)/.exec(c); if (!m) return c;
+    var parts = m[1].split(",").map(function (s) { return s.trim(); });
+    return "rgba(" + parts[0] + ", " + parts[1] + ", " + parts[2] + ", " + a + ")";
+  }
+  function readColors() {
+    COL.text = tok("--text-secondary", "#a1a1a6");
+    COL.text1 = tok("--text-primary", "#f5f5f7");
+    COL.grid = tok("--stroke-secondary", "rgba(245,245,247,0.07)");
+    COL.border = tok("--stroke-primary", "rgba(245,245,247,0.14)");
+    COL.up = tok("--fill-system-green", "#00a665");
+    COL.down = tok("--fill-system-red", "#f1555b");
+    COL.blue = tok("--x-blue", "#4c8dff");
+    COL.ma20 = tok("--chart-5", "#e2d09e");
+    COL.ma60 = tok("--chart-4", "#b9b2c9");
+    COL.ema20 = tok("--chart-6", "#96b3b2");
+    COL.draw = tok("--chart-3", "#e2c39f");
+    COL.fib = tok("--chart-1", "#c3ccdd");
+    COL.orange = tok("--fill-system-orange", "#ff4d00");
+    COL.bg = tok("--fill-primary-on", "#1d1d1f");
+  }
+  function dispP(p) { return V && V.revealed ? fmtReal((p * V.factor) / 100) : fmtN(p); }
+  function idxOfTime(t) { return Math.round(t / 60) - 1; }
+  function tickFmt(t) {
+    var i = idxOfTime(t);
+    if (!V) return "";
+    if (!V.revealed) return String(i - V.startCur);
+    var b = V.raw[i]; if (!b) return "";
+    var d = new Date(b.t);
+    return V.interval === "1d" ? pad(d.getMonth() + 1) + "-" + pad(d.getDate()) : pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
+  }
+  function crossFmt(t) {
+    var i = idxOfTime(t);
+    if (!V) return "";
+    if (!V.revealed) return "第 " + (i - V.startCur) + " 根";
+    var b = V.raw[i]; return b ? dateStr(b.t, true) + "（第 " + (i - V.startCur) + " 根）" : "";
+  }
+  function applyFormatters() {
+    if (!chart) return;
+    chart.applyOptions({ timeScale: { tickMarkFormatter: function (t) { return tickFmt(t); } }, localization: { locale: "zh-CN", timeFormatter: function (t) { return crossFmt(t); } } });
+    candle.applyOptions({ priceFormat: { type: "custom", minMove: 0.0001, formatter: function (p) { return dispP(p); } } });
+  }
+  function initChart() {
+    readColors();
+    chart = LightweightCharts.createChart($("chart"), {
+      autoSize: true,
+      layout: { attributionLogo: false, background: { type: "solid", color: "transparent" }, textColor: COL.text, fontFamily: "Geist, -apple-system, sans-serif", fontSize: 12 },
+      grid: { vertLines: { color: COL.grid }, horzLines: { color: COL.grid } },
+      rightPriceScale: { borderColor: COL.border, scaleMargins: { top: 0.08, bottom: 0.22 } },
+      timeScale: { borderColor: COL.border, rightOffset: 10, barSpacing: 8, timeVisible: true, secondsVisible: false, tickMarkFormatter: tickFmt },
+      crosshair: { mode: 0 },
+      localization: { locale: "zh-CN", timeFormatter: crossFmt }
+    });
+    candle = chart.addCandlestickSeries({
+      upColor: COL.up, downColor: COL.down, wickUpColor: COL.up, wickDownColor: COL.down, borderVisible: false,
+      priceFormat: { type: "custom", minMove: 0.0001, formatter: dispP }
+    });
+    volS = chart.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" }, lastValueVisible: false, priceLineVisible: false });
+    chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 }, visible: false });
+    ["ma20", "ma60", "ema20"].forEach(function (k) {
+      lineS[k] = chart.addLineSeries({ color: COL[k], lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+    });
+    applyIndicatorVis();
+    requestAnimationFrame(loop);
+  }
+  function applyIndicatorVis() {
+    if (!chart) return;
+    var s = DB.settings;
+    ["ma20", "ma60", "ema20"].forEach(function (k) { lineS[k].applyOptions({ visible: !!s[k] }); });
+    volS.applyOptions({ visible: !!s.vol });
+    candle.priceScale().applyOptions({ scaleMargins: { top: 0.08, bottom: s.vol ? 0.22 : 0.08 } });
+    [].forEach.call(document.querySelectorAll("[data-ind]"), function (b) { b.setAttribute("aria-pressed", s[b.dataset.ind] ? "true" : "false"); });
+  }
+  function cbar(b) { return { time: b.time, open: b.open, high: b.high, low: b.low, close: b.close }; }
+  function vbar(b) { return { time: b.time, value: b.v, color: alpha(b.close >= b.open ? COL.up : COL.down, 0.35) }; }
+  function setChartData(fit) {
+    if (!chart || !V) return;
+    var sl = V.nb.slice(0, V.cur + 1);
+    candle.setData(sl.map(cbar));
+    volS.setData(sl.map(vbar));
+    ["ma20", "ma60", "ema20"].forEach(function (k) {
+      var arr = V.ind[k], d = [];
+      for (var i = 0; i <= V.cur; i++) if (arr[i] != null) d.push({ time: V.nb[i].time, value: arr[i] });
+      lineS[k].setData(d);
+    });
+    applyFormatters();
+    if (fit) {
+      var n = V.cur + 1;
+      chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - 130), to: n + 10 });
+    }
+  }
+  function pushBar(i) {
+    var b = V.nb[i];
+    candle.update(cbar(b)); volS.update(vbar(b));
+    ["ma20", "ma60", "ema20"].forEach(function (k) { var v = V.ind[k][i]; if (v != null) lineS[k].update({ time: b.time, value: v }); });
+  }
+  function refreshPriceLines() {
+    if (!candle) return;
+    priceLines.forEach(function (l) { try { candle.removePriceLine(l); } catch (e) {} });
+    priceLines = [];
+    if (!V || V !== T || !T) return;
+    function add(price, color, title, style) {
+      if (price == null || !isFinite(price)) return;
+      priceLines.push(candle.createPriceLine({ price: price, color: color, lineWidth: 1, lineStyle: style == null ? 2 : style, axisLabelVisible: true, title: title }));
+    }
+    var p = T.pos;
+    if (p) {
+      add(p.entry, COL.text1, "持仓" + sideCN(p.side), 0);
+      var lq = liqPrice(); if (lq) add(lq, COL.orange, "强平");
+      if (p.tp != null) add(p.tp, COL.up, "止盈");
+      if (p.sl != null) add(p.sl, COL.down, "止损");
+    }
+    T.orders.forEach(function (o) { add(o.price, o.side === 1 ? COL.up : COL.down, (o.kind === "stop" ? "触发" : "限价") + (o.side === 1 ? "买" : "卖"), 1); });
+  }
+
+  /* ---------- drawing overlay ---------- */
+  var cv = $("overlay"), ctx = cv.getContext("2d"), box = $("chartbox");
+  function paneW() { try { return $("chart").clientWidth - chart.priceScale("right").width(); } catch (e) { return box.clientWidth; } }
+  function paneH() { try { return $("chart").clientHeight - chart.timeScale().height(); } catch (e) { return box.clientHeight; } }
+  function xOf(i) { var x = chart.timeScale().logicalToCoordinate(i); return x == null ? null : x; }
+  function yOf(p) { var y = candle.priceToCoordinate(p); return y == null ? null : y; }
+  function showPlan() {
+    if (!V) return false;
+    if (V.mode === "daily") return !V.answer;
+    return DB.settings.discipline && V.judge.at != null && !V.ended && V.judge.market !== "无序";
+  }
+  function label(text, x, y, color, align) {
+    ctx.font = "500 12px Geist, sans-serif";
+    var w = ctx.measureText(text).width + 10;
+    var lx = align === "right" ? x - w : x;
+    ctx.fillStyle = color; ctx.globalAlpha = 0.9;
+    ctx.fillRect(lx, y - 9, w, 18);
+    ctx.globalAlpha = 1; ctx.fillStyle = "#111"; ctx.fillText(text, lx + 5, y + 4);
+  }
+  function hline(y, x0, x1, color, dash, width) {
+    ctx.strokeStyle = color; ctx.lineWidth = width || 1; ctx.setLineDash(dash || []);
+    ctx.beginPath(); ctx.moveTo(x0, Math.round(y) + 0.5); ctx.lineTo(x1, Math.round(y) + 0.5); ctx.stroke(); ctx.setLineDash([]);
+  }
+  var FIB = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
+  function drawItem(d, pw) {
+    if (d.type === "h") {
+      var y = yOf(d.price); if (y == null) return;
+      hline(y, 0, pw, COL.draw, [], 1); label(dispP(d.price), 4, y, COL.draw);
+    } else if (d.type === "trend") {
+      var ax = xOf(d.a.i), ay = yOf(d.a.p), bx = xOf(d.b.i), by = yOf(d.b.p);
+      if (ax == null || ay == null || bx == null || by == null) return;
+      ctx.strokeStyle = COL.draw; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+      ctx.fillStyle = COL.draw; [[ax, ay], [bx, by]].forEach(function (pt) { ctx.beginPath(); ctx.arc(pt[0], pt[1], 3, 0, 7); ctx.fill(); });
+    } else if (d.type === "fib") {
+      var x0 = xOf(Math.min(d.a.i, d.b.i)); if (x0 == null) return;
+      var ax2 = xOf(d.a.i), ay2 = yOf(d.a.p), bx2 = xOf(d.b.i), by2 = yOf(d.b.p);
+      if (ax2 != null && ay2 != null && bx2 != null && by2 != null) {
+        ctx.strokeStyle = COL.fib; ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.moveTo(ax2, ay2); ctx.lineTo(bx2, by2); ctx.stroke(); ctx.setLineDash([]);
+      }
+      FIB.forEach(function (l) {
+        var p = d.b.p - (d.b.p - d.a.p) * l, y2 = yOf(p); if (y2 == null) return;
+        hline(y2, x0, pw, COL.fib, l === 0 || l === 1 ? [] : [4, 3], 1);
+        ctx.font = "12px Geist, sans-serif"; ctx.fillStyle = COL.fib; ctx.fillText(l + "（" + dispP(p) + "）", x0 + 4, y2 - 4);
+      });
+    }
+  }
+  function draw() {
+    var w = box.clientWidth, h = box.clientHeight, dpr = window.devicePixelRatio || 1;
+    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
+    if (!V || !chart) return;
+    var pw = paneW(), ph = paneH();
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, pw, ph); ctx.clip();
+    V.drawings.forEach(function (d) { drawItem(d, pw); });
+    if (V.pending && hover) {
+      var hi = chart.timeScale().coordinateToLogical(hover.x), hp = candle.coordinateToPrice(hover.y);
+      if (hi != null && hp != null) drawItem({ type: V.pending.type, a: V.pending.a, b: { i: hi, p: hp } }, pw);
+    }
+    if (showPlan()) {
+      var pl = V.plan, defs = [["tp", COL.up, "目标"], ["entry", COL.blue, "入场"], ["sl", COL.down, "止损"]];
+      defs.forEach(function (df) {
+        var p = pl[df[0]]; if (p == null) return; var y = yOf(p); if (y == null) return;
+        hline(y, 0, pw, df[1], [], drag && drag.key === df[0] ? 2.5 : 1.5);
+        label(df[2] + " " + dispP(p), pw - 4, y, df[1], "right");
+      });
+    }
+    ctx.restore();
+  }
+  function loop() { try { draw(); } catch (e) {} requestAnimationFrame(loop); }
+  function localXY(e) { var r = box.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+  function hitPlan(y, tol) {
+    if (!showPlan()) return null;
+    var best = null, bd = tol;
+    ["entry", "sl", "tp"].forEach(function (k) {
+      var p = V.plan[k]; if (p == null) return; var py = yOf(p); if (py == null) return;
+      var dd = Math.abs(py - y); if (dd <= bd) { bd = dd; best = k; }
+    });
+    return best;
+  }
+  function updDrawBtns() {
+    var has = !!(V && (V.drawings.length || V.pending));
+    $("tUndo").disabled = !has || busy; $("tClear").disabled = !has || busy; $("tFit").disabled = !V || busy;
+  }
+  function setTool(t) {
+    tool = t; if (V) V.pending = null;
+    updDrawBtns();
+    [].forEach.call(document.querySelectorAll("[data-tool]"), function (b) { b.setAttribute("aria-pressed", b.dataset.tool === tool ? "true" : "false"); });
+    box.classList.toggle("x-cross", !!tool);
+  }
+  function stopEvt(e) { e.preventDefault(); e.stopPropagation(); }
+  box.addEventListener("pointerdown", function (e) {
+    if (!V || busy || !chart) return;
+    var pt = localXY(e); if (pt.x > paneW() || pt.y > paneH()) return;
+    if (tool) {
+      stopEvt(e);
+      var i = chart.timeScale().coordinateToLogical(pt.x), p = candle.coordinateToPrice(pt.y);
+      if (i == null || p == null) return;
+      if (tool === "h") { V.drawings.push({ type: "h", price: p }); setTool(null); }
+      else if (!V.pending) { V.pending = { type: tool, a: { i: i, p: p } }; hover = pt; updDrawBtns(); }
+      else { V.drawings.push({ type: V.pending.type, a: V.pending.a, b: { i: i, p: p } }); setTool(null); }
+      return;
+    }
+    var key = hitPlan(pt.y, e.pointerType === "touch" ? 16 : 7);
+    if (key) {
+      stopEvt(e);
+      drag = { key: key, id: e.pointerId };
+      chart.applyOptions({ handleScroll: false, handleScale: false });
+    }
+  }, true);
+  ["mousedown", "touchstart"].forEach(function (ev) {
+    box.addEventListener(ev, function (e) { if (tool || drag) e.stopPropagation(); }, { capture: true, passive: true });
+  });
+  window.addEventListener("pointermove", function (e) {
+    if (!V || !chart) return;
+    var pt = localXY(e);
+    if (drag) {
+      var p = candle.coordinateToPrice(Math.max(0, Math.min(paneH(), pt.y)));
+      if (p != null && p > 0) { V.plan[drag.key] = round4(p); syncPlanInputs(); renderPlan(); }
+      return;
+    }
+    hover = pt;
+    if (!tool) box.classList.toggle("x-ns", e.target && box.contains(e.target) && !!hitPlan(pt.y, 7));
+  });
+  function endDrag() {
+    if (!drag) return; drag = null;
+    if (chart) chart.applyOptions({ handleScroll: true, handleScale: true });
+    renderAll();
+  }
+  window.addEventListener("pointerup", endDrag);
+  window.addEventListener("pointercancel", endDrag);
+
+  /* ---------- account ---------- */
+  function mark() { return T ? T.nb[T.cur].close : 0; }
+  function upnl(px) { var p = T && T.pos; if (!p) return 0; return p.qty * ((px == null ? mark() : px) - p.entry) * p.side; }
+  function equity() { return DB.balance + upnl(); }
+  function usedMargin() { var p = T && T.pos; return p ? (p.qty * p.entry) / p.lev : 0; }
+  function orderMargin() { return T ? T.orders.reduce(function (s, o) { return s + (o.qty * o.price) / o.lev; }, 0) : 0; }
+  function avail() { return Math.max(0, equity() - usedMargin() - orderMargin()); }
+  function liqPrice() {
+    var p = T && T.pos; if (!p) return null;
+    var B = DB.balance, q = p.qty, e = p.entry, x;
+    if (p.side === 1) { x = (q * e - B) / ((1 - MMR) * q); return x > 0 ? x : null; }
+    x = (B + q * e) / ((1 + MMR) * q); return x > 0 ? x : null;
+  }
+
+  /* execute a fill: closes the opposite side first, then opens or adds */
+  function execTrade(side, qty, px, rate, type, lev) {
+    var fee = qty * px * rate, p = T.pos, remaining = qty, pnl = 0, closed = 0, opened = 0, action = "";
+    T.fees += fee; DB.balance -= fee; T.hasTraded = true;
+    if (p && p.side !== side) {
+      closed = Math.min(p.qty, remaining);
+      pnl = closed * (px - p.entry) * p.side;
+      DB.balance += pnl; T.realized += pnl;
+      p.qty -= closed; remaining -= closed;
+      p.tradePnl += pnl; p.tradeFees += fee * (closed / qty);
+      action = "平" + sideCN(p.side);
+      if (p.qty <= p.maxQty * 1e-9) { T.pos = null; finishTrade(p); }
+    }
+    if (remaining > 1e-12) {
+      opened = remaining;
+      var feePart = fee * (remaining / qty);
+      if (T.pos) {
+        var q = T.pos;
+        q.entry = (q.entry * q.qty + px * remaining) / (q.qty + remaining);
+        q.qty += remaining; q.maxQty = Math.max(q.maxQty, q.qty); q.tradeFees += feePart; q.lev = lev || curLev;
+        action = "加" + sideCN(side);
+      } else {
+        T.pos = { side: side, qty: remaining, maxQty: remaining, entry: px, lev: lev || curLev, tp: null, sl: null, risk: null, tradePnl: 0, tradeFees: feePart, openBar: T.cur - T.startCur, disc: DB.settings.discipline, firstEntry: px };
+        action = action ? action + "并开" + sideCN(side) : "开" + sideCN(side);
+      }
+    }
+    T.fills.push({ bar: T.cur - T.startCur, action: action, type: type, side: side, price: px, notional: qty * px, fee: fee, pnl: closed ? pnl : null });
+    return opened;
+  }
+  function addRisk(opened, px, rate) {
+    var p = T.pos; if (!p || !opened || p.sl == null) return;
+    p.risk = (p.risk || 0) + opened * Math.abs(px - p.sl) + opened * px * rate + opened * p.sl * TAKER;
+  }
+  function doFill(side, qty, px, rate, type, o) {
+    var opened = execTrade(side, qty, px, rate, type, o && o.lev);
+    if (T.pos && T.pos.side === side && o) {
+      if (o.tp != null) T.pos.tp = o.tp;
+      if (o.sl != null) T.pos.sl = o.sl;
+    }
+    addRisk(opened, px, rate);
+  }
+  function finishTrade(p) {
+    var net = p.tradePnl - p.tradeFees;
+    var r = p.risk > 0 ? net / p.risk : null;
+    var tr = { n: T.trades.length + 1, side: p.side, entry: p.firstEntry, net: net, r: r, disc: p.disc, risk: p.risk, openBar: p.openBar, closeBar: T.cur - T.startCur, assess: null, note: "" };
+    T.trades.push(tr);
+    if (p.disc && r != null) {
+      DB.stats.rSum += r; DB.stats.rCount++; if (r > 0) DB.stats.rWins++;
+      DB.session.rSum += r; DB.session.rCount++;
+      queueModal(assessModal(tr));
+    }
+    save();
+  }
+
+  /* ---------- orders ---------- */
+  function canOpen(side) {
+    if (!T || T.ended || busy || V !== T) return [false, ""];
+    if (DB.settings.discipline) {
+      var j = T.judge;
+      if (j.at == null) return [false, "纪律模式：先完成第一步判断"];
+      if (j.market === "无序") return [false, "无序行情，建议观望"];
+      if (j.dir !== side) return [false, "方向已锁定为" + (j.dir === 1 ? "做多" : "做空")];
+      var pc = planCalc();
+      if (!pc || !pc.valid) return [false, "纪律模式：先在第二步设好有效的入场、止损、目标"];
+    }
+    return [true, ""];
+  }
+  function submitOrder(o, note) {
+    var m = mark();
+    var marketable = o.kind === "market" || (o.kind === "limit" ? (o.side === 1 ? o.price >= m : o.price <= m) : (o.side === 1 ? o.price <= m : o.price >= m));
+    if (marketable) {
+      doFill(o.side, o.qty * (o.kind === "market" ? 1 : o.price / m), m, TAKER, "市价", o);
+      toast((o.kind === "market" ? "市价成交 " : "委托价已可成交，按市价成交 ") + dispP(m));
+    } else {
+      o.id = T.nextId++; o.placedBar = T.cur - T.startCur; T.orders.push(o);
+      toast((o.kind === "stop" ? "触发单" : "限价单") + "已挂出 " + dispP(o.price) + (note || ""));
+    }
+    save(); renderAll();
+  }
+  function placeManual(side) {
+    var chk = canOpen(side); if (!chk[0]) { toast(chk[1] || "当前不可下单"); return; }
+    var margin = num($("inMargin").value);
+    if (!(margin > 0)) { toast("请输入保证金金额"); return; }
+    var px = ordType === "market" ? mark() : num($("inLimit").value);
+    if (!(px > 0)) { toast("请输入有效的限价"); return; }
+    var notional = margin * curLev, qty = notional / px, p = T.pos;
+    var openingQty = p && p.side !== side ? Math.max(0, qty - p.qty) : qty;
+    var released = p && p.side !== side ? usedMargin() * Math.min(1, qty / p.qty) : 0;
+    var need = (openingQty * px) / curLev + notional * TAKER;
+    if (openingQty > 0 && need > avail() + released + 1e-6) { toast("可用保证金不足"); return; }
+    var tp = num($("inOTp").value), sl = num($("inOSl").value);
+    if (DB.settings.discipline) { var pl = T.plan; tp = pl.tp; sl = pl.sl; }
+    if (tp != null && (side === 1 ? tp <= px : tp >= px)) { toast("止盈价应在" + (side === 1 ? "价格上方" : "价格下方")); return; }
+    if (sl != null && (side === 1 ? sl >= px : sl <= px)) { toast("止损价应在" + (side === 1 ? "价格下方" : "价格上方")); return; }
+    submitOrder({ kind: ordType, side: side, qty: qty, price: px, lev: curLev, tp: tp, sl: sl });
+    $("inOTp").value = ""; $("inOSl").value = "";
+  }
+  function planCalc() {
+    var src = V || T; if (!src) return null;
+    var pl = src.plan, e = pl.entry, s = pl.sl, t = pl.tp;
+    if (!(e > 0 && s > 0 && t > 0)) return null;
+    var dir = src.mode === "daily" ? (src.dDir === "up" ? 1 : src.dDir === "down" ? -1 : 0) : src.judge.dir;
+    var valid = dir === 1 ? s < e && e < t : dir === -1 ? t < e && e < s : false;
+    var d = Math.abs(e - s) / e, rr = Math.abs(t - e) / Math.abs(e - s);
+    var m = src.nb[src.cur].close, near = Math.abs(e - m) / m < 0.001;
+    var kind = near ? "market" : (dir === 1 ? (e < m ? "limit" : "stop") : (e > m ? "limit" : "stop"));
+    var inRate = kind === "limit" ? MAKER : TAKER;
+    var eq = equity(), risk = (eq * DB.settings.risk) / 100;
+    var notional = risk / (d + inRate + TAKER * (s / e));
+    var fees = notional * inRate + notional * (s / e) * TAKER;
+    return { valid: valid, dir: dir, d: d, rr: rr, risk: risk, notional: notional, implied: eq > 0 ? notional / eq : Infinity, fees: notional * (inRate + TAKER), loss: notional * d + fees, kind: kind, near: near };
+  }
+  function placePlan() {
+    var chk = canOpen(T && T.judge.dir); if (!chk[0]) { toast(chk[1] || "当前不可下单"); return; }
+    var pc = planCalc();
+    if (pc.implied > 125) { toast("所需杠杆超过 125 倍，请放宽止损或降低风险%"); return; }
+    var lev = Math.min(125, Math.max(curLev, Math.ceil(pc.notional / Math.max(1, avail() * 0.95))));
+    if ((pc.notional / lev) * 1.0 + pc.notional * TAKER > avail() + 1e-6) { toast("可用保证金不足"); return; }
+    var pl = T.plan, px = pc.near ? mark() : pl.entry;
+    submitOrder({ kind: pc.kind, side: pc.dir, qty: pc.notional / px, price: px, lev: lev, tp: pl.tp, sl: pl.sl, fromPlan: true }, lev !== curLev ? "（杠杆 " + lev + "x）" : "");
+  }
+  function closePct(pct) {
+    if (!T || !T.pos || T.ended || busy) return;
+    var p = T.pos; execTrade(-p.side, (p.qty * pct) / 100, mark(), TAKER, "市价平仓");
+    save(); renderAll();
+  }
+  function setTpSl() {
+    var p = T && T.pos; if (!p) { toast("当前无持仓"); return; }
+    var tp = num($("inTp").value), sl = num($("inSl").value), m = mark();
+    if (tp != null && (p.side === 1 ? tp <= m : tp >= m)) { toast("止盈价应在当前价" + (p.side === 1 ? "上方" : "下方")); return; }
+    if (sl != null && (p.side === 1 ? sl >= m : sl <= m)) { toast("止损价应在当前价" + (p.side === 1 ? "下方" : "上方")); return; }
+    p.tp = tp; p.sl = sl;
+    if (sl != null && !(p.risk > 0)) p.risk = p.qty * Math.abs(p.entry - sl) + p.qty * sl * TAKER;
+    toast("止盈止损已更新"); renderAll();
+  }
+
+  /* ---------- playback ---------- */
+  function step() {
+    if (!T || V !== T || T.ended || busy) return;
+    if (T.cur >= T.lastPlay) { endRound("片段已播放完"); return; }
+    T.cur++;
+    var b = T.nb[T.cur];
+    pushBar(T.cur);
+    // limit and stop orders
+    T.orders.slice().forEach(function (o) {
+      if (!T.pos && T.liquidated) return;
+      var hit, px, rate;
+      if (o.kind === "limit") { hit = o.side === 1 ? b.low <= o.price : b.high >= o.price; px = o.side === 1 ? Math.min(o.price, b.open) : Math.max(o.price, b.open); rate = MAKER; }
+      else { hit = o.side === 1 ? b.high >= o.price : b.low <= o.price; px = o.side === 1 ? Math.max(o.price, b.open) : Math.min(o.price, b.open); rate = TAKER; }
+      if (!hit) return;
+      T.orders.splice(T.orders.indexOf(o), 1);
+      doFill(o.side, o.qty, px, rate, o.kind === "limit" ? "限价" : "触发", o);
+    });
+    // stop loss first, then take profit
+    var p = T.pos;
+    if (p) {
+      var L = p.side === 1;
+      var slHit = p.sl != null && (L ? b.low <= p.sl : b.high >= p.sl);
+      var tpHit = p.tp != null && (L ? b.high >= p.tp : b.low <= p.tp);
+      if (slHit) execTrade(-p.side, p.qty, L ? Math.min(p.sl, b.open) : Math.max(p.sl, b.open), TAKER, "止损");
+      else if (tpHit) execTrade(-p.side, p.qty, L ? Math.max(p.tp, b.open) : Math.min(p.tp, b.open), TAKER, "止盈");
+    }
+    // liquidation on the bar's extreme
+    p = T.pos;
+    if (p) {
+      var lq = liqPrice(), worst = p.side === 1 ? b.low : b.high;
+      if (lq != null && (p.side === 1 ? worst <= lq : worst >= lq)) {
+        var lpx = p.side === 1 ? Math.min(lq, b.open) : Math.max(lq, b.open);
+        execTrade(-p.side, p.qty, lpx, TAKER, "强平");
+        T.liquidated = true; T.orders = [];
+        toast("爆仓！仓位已被强制平仓");
+        endRound("爆仓");
+        return;
+      }
+    }
+    if (T.cur >= T.lastPlay) { endRound("片段已播放完"); return; }
+    renderAll();
+  }
+  function setPlaying(on) {
+    clearInterval(playTimer); playTimer = null;
+    if (on && T && V === T && !T.ended && !busy) playTimer = setInterval(function () { step(); if (!T || T.ended || V !== T) setPlaying(false); }, DB.settings.speed);
+    $("pPlay").textContent = playTimer ? "暂停" : "播放";
+  }
+
+  function endRound(reason) {
+    if (!T || T.ended) return;
+    setPlaying(false);
+    if (T.pos) execTrade(-T.pos.side, T.pos.qty, mark(), TAKER, "结束平仓");
+    T.orders = []; T.ended = true; T.revealed = true; T.endReason = reason;
+    var pnl = DB.balance - T.startBalance; T.pnl = pnl;
+    var st = DB.stats, se = DB.session;
+    st.rounds++; se.n++;
+    if (T.hasTraded) { st.traded++; se.traded++; if (pnl > 0) { st.wins++; se.wins++; } }
+    st.pnl += pnl; st.fees += T.fees; se.pnl += pnl; se.fees += T.fees;
+    if (T.liquidated) { st.liqs++; se.liqs++; }
+    var rs = T.trades.filter(function (t) { return t.r != null && t.disc; });
+    T.rSum = rs.length ? rs.reduce(function (s, t) { return s + t.r; }, 0) : null;
+    T.hist = { at: Date.now(), symbol: T.symbol, interval: T.interval, start: T.raw[0].t, end: T.raw[T.cur].t, bars: T.cur - T.startCur, pnl: pnl, fees: T.fees, r: T.rSum, liq: T.liquidated, judge: { market: T.judge.market, dir: T.judge.dir, reason: T.judge.reason }, trades: T.trades };
+    DB.history.unshift(T.hist);
+    if (DB.history.length > 500) DB.history.length = 500;
+    if (T.liquidated) DB.balance = INIT;
+    save();
+    setChartData(false); renderAll();
+    queueModal(roundModal(T));
+    if (se.n >= SESSION) {
+      var done = Object.assign({}, se, { endedAt: Date.now() });
+      DB.sessions.unshift(done);
+      DB.session = { idx: se.idx + 1, n: 0, traded: 0, wins: 0, pnl: 0, fees: 0, liqs: 0, rSum: 0, rCount: 0 };
+      save();
+      queueModal(sessionModal(done));
+    }
+  }
+  function revealMore() {
+    if (!T || !T.ended || T.moreShown || V !== T) return;
+    T.cur = Math.min(T.cur + EXTRA, T.raw.length - 1); T.moreShown = true;
+    setChartData(false); chart.timeScale().scrollToRealTime(); renderAll();
+  }
+
+  /* ---------- loading ---------- */
+  function setLoading(state, msg, retry) {
+    var el = $("loading");
+    if (!state) { el.hidden = true; return; }
+    el.hidden = false;
+    if (state === "load") el.innerHTML = '<div><span class="x-spin"></span><p>' + esc(msg || "正在加载行情…") + "</p></div>";
+    else {
+      el.innerHTML = '<div><p><b>行情加载失败</b></p><p class="x-muted">' + esc(msg) + '</p><p class="x-muted">已尝试币安现货接口与合约备用接口，请检查网络后重试。</p><button class="btn" type="button" id="retryBtn">重试</button></div>';
+      $("retryBtn").onclick = function () { if (retry) retry(); };
+    }
+  }
+  async function newRound() {
+    if (busy) return;
+    setPlaying(false);
+    if (T && !T.ended && T.hasTraded) endRound("开启新片段");
+    busy = true; renderAll();
+    lastAction = newRound;
+    var iv = DB.settings.interval, ms = IV_MS[iv], total = HIST + FWD + EXTRA;
+    var sym = SYMBOLS[Math.floor(Math.random() * SYMBOLS.length)];
+    var lo = safeStart(sym), hi = Date.now() - (total + 5) * ms;
+    var start = hi > lo ? Math.floor((lo + Math.random() * (hi - lo)) / ms) * ms : lo;
+    setLoading("load", "正在加载新片段…");
+    try {
+      var bars = await fetchBars(sym, iv, start, total);
+      T = makeRound("round", sym, iv, bars, FWD);
+      V = T; busy = false;
+      setTool(null); resetDiscUI(); showSide();
+      setChartData(true); setLoading(false); renderAll();
+    } catch (e) {
+      busy = false; renderAll();
+      setLoading("err", "原因：" + (e && e.name === "AbortError" ? "请求超时" : (e && e.message) || "网络错误"), newRound);
+    }
+  }
+
+  /* ---------- daily puzzle ---------- */
+  function dailyParams(date) {
+    var rnd = mulberry32(xmur3("kline-daily-" + date)());
+    var sym = SYMBOLS[Math.floor(rnd() * SYMBOLS.length)], iv = "15m", ms = IV_MS[iv];
+    var lo = safeStart(sym), hi = Date.parse(date + "T00:00:00Z") - 86400000 - (HIST + DAILY_FWD + 5) * ms;
+    var start = Math.floor((lo + rnd() * Math.max(0, hi - lo)) / ms) * ms;
+    return { sym: sym, iv: iv, start: start };
+  }
+  async function openDaily() {
+    if (busy) return;
+    setPlaying(false); setTool(null);
+    var date = todayStr();
+    if (D && D.date === date) { V = D; showSide(); setChartData(true); setLoading(false); renderAll(); return; }
+    busy = true; renderAll(); lastAction = openDaily;
+    var prm = dailyParams(date);
+    setLoading("load", "正在加载每日一题…");
+    try {
+      var bars = await fetchBars(prm.sym, prm.iv, prm.start, HIST + DAILY_FWD);
+      D = makeRound("daily", prm.sym, prm.iv, bars, DAILY_FWD);
+      D.date = date; D.dDir = null; D.answer = DB.daily[date] || null;
+      if (D.answer) { D.cur = D.lastPlay; D.revealed = true; D.dDir = D.answer.dir; D.plan = { entry: D.answer.entry, sl: D.answer.sl, tp: D.answer.tp }; }
+      V = D; busy = false;
+      showSide(); setChartData(true); setLoading(false); syncDailyInputs(); renderAll();
+    } catch (e) {
+      busy = false; renderAll();
+      setLoading("err", "原因：" + (e && e.name === "AbortError" ? "请求超时" : (e && e.message) || "网络错误"), openDaily);
+    }
+  }
+  function backToTraining() {
+    if (busy) return;
+    setTool(null);
+    if (!T) { V = null; showSide(); newRound(); return; }
+    V = T; showSide(); setChartData(true); setLoading(false); renderAll();
+  }
+  function scoreDaily(dn, ans) {
+    var i0 = dn.startCur, c0 = dn.nb[i0].close, s = ans.dir === "up" ? 1 : ans.dir === "down" ? -1 : 0, res = { moves: {} };
+    [50, 100, 500].forEach(function (k) { var b = dn.nb[Math.min(i0 + k, dn.nb.length - 1)]; res.moves[k] = ((b.close - c0) / c0) * 100; });
+    if (s) res.dirOk = res.moves[100] * s > 0;
+    if (s && ans.entry != null && ans.sl != null && ans.tp != null) {
+      var e = ans.entry, sl = ans.sl, tp = ans.tp, rr = Math.abs(tp - e) / Math.abs(e - sl), filled = -1;
+      if (Math.abs(e - c0) / c0 < 0.001) filled = i0;
+      for (var i = i0 + 1; filled < 0 && i < dn.nb.length; i++) {
+        var b = dn.nb[i], pc = dn.nb[i - 1].close;
+        if ((b.low <= e && b.high >= e) || (pc - e) * (b.open - e) < 0) filled = i;
+      }
+      if (filled < 0) { res.plan = "入场价未触及"; res.r = 0; }
+      else {
+        res.r = null;
+        for (var j = filled === i0 ? i0 + 1 : filled; j < dn.nb.length; j++) {
+          var bb = dn.nb[j];
+          var slHit = s === 1 ? bb.low <= sl : bb.high >= sl, tpHit = s === 1 ? bb.high >= tp : bb.low <= tp;
+          if (slHit) { res.r = -1; res.plan = "第 " + (j - i0) + " 根先触及止损"; break; }
+          if (tpHit && j !== filled) { res.r = rr; res.plan = "第 " + (j - i0) + " 根先触及目标"; break; }
+          if (tpHit && j === filled) { res.r = rr; res.plan = "入场当根触及目标"; break; }
+        }
+        if (res.r == null) { var last = dn.nb[dn.nb.length - 1].close; res.r = ((last - e) * s) / Math.abs(e - sl); res.plan = "500 根内未触及止损或目标，按最后收盘计"; }
+      }
+    }
+    return res;
+  }
+  function submitDaily() {
+    if (!D || D.answer || busy) return;
+    var dir = D.dDir; if (!dir) { $("dMsg").textContent = "请先选择方向"; return; }
+    var e = num($("dEntry").value), sl = num($("dSl").value), tp = num($("dTp").value);
+    var anyPlan = e != null || sl != null || tp != null;
+    if (dir !== "wait" && anyPlan) {
+      if (e == null || sl == null || tp == null) { $("dMsg").textContent = "计划需要入场、止损、目标三项都填，或全部留空"; return; }
+      var s = dir === "up" ? 1 : -1;
+      if (!(s === 1 ? sl < e && e < tp : tp < e && e < sl)) { $("dMsg").textContent = dir === "up" ? "看涨时应为：止损 < 入场 < 目标" : "看跌时应为：目标 < 入场 < 止损"; return; }
+    } else { e = sl = tp = null; }
+    var ans = { date: D.date, symbol: D.symbol, interval: D.interval, start: D.raw[0].t, dir: dir, entry: e, sl: sl, tp: tp, reason: $("dReason").value.trim(), at: Date.now() };
+    D.cur = D.lastPlay; D.revealed = true;
+    ans.result = scoreDaily(D, ans);
+    D.answer = ans; D.plan = { entry: e, sl: sl, tp: tp };
+    DB.daily[D.date] = ans; save();
+    setChartData(false); chart.timeScale().fitContent(); renderAll();
+  }
+
+  /* ---------- modals ---------- */
+  var mQueue = [], mOpen = false;
+  function queueModal(builder) { mQueue.push(builder); if (!mOpen) nextModal(); }
+  function nextModal() {
+    var b = mQueue.shift(), m = $("modal"), box2 = $("modalBox");
+    if (!b) { m.hidden = true; mOpen = false; return; }
+    setPlaying(false);
+    mOpen = true; m.hidden = false; box2.innerHTML = ""; box2.scrollTop = 0;
+    b(box2, function () { nextModal(); });
+  }
+  function closeModal() { nextModal(); }
+  function assessModal(tr) {
+    return function (bx, close) {
+      bx.innerHTML = '<h2>结算自评 · 第 ' + tr.n + ' 笔</h2>' +
+        '<div class="x-big"><div><span>净盈亏</span><b class="' + cls(tr.net) + '">' + fmtU(tr.net, true) + ' U</b></div><div><span>结果</span><b class="' + cls(tr.r) + '">' + fmtR(tr.r) + '</b></div></div>' +
+        (T && T.judge.reason ? '<p class="x-muted">入场理由：' + esc(T.judge.reason) + "</p>" : "") +
+        '<p><b>入场条件是否真的出现？</b></p><div class="x-seg" id="asSeg"><button type="button" data-v="是">是</button><button type="button" data-v="部分">部分</button><button type="button" data-v="否">否</button></div>' +
+        '<textarea class="x-area" id="asNote" placeholder="备注（可选）"></textarea><div class="x-row"><button class="btn" type="button" id="asOk" disabled>保存自评</button><button class="btn" type="button" id="asSkip">跳过</button></div>';
+      var pick = null;
+      bx.querySelectorAll("#asSeg button").forEach(function (b) {
+        b.onclick = function () { pick = b.dataset.v; bx.querySelectorAll("#asSeg button").forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); }); $("asOk").disabled = false; };
+      });
+      $("asOk").onclick = function () {
+        tr.assess = pick; tr.note = $("asNote").value.trim();
+        DB.stats[pick === "是" ? "selfYes" : pick === "否" ? "selfNo" : "selfPart"]++;
+        save(); renderAll(); close();
+      };
+      $("asSkip").onclick = close;
+    };
+  }
+  function roundModal(r) {
+    return function (bx, close) {
+      var h = r.hist;
+      bx.innerHTML = '<h2>' + (r.liquidated ? "本局爆仓" : "本局结束") + '</h2>' +
+        '<p>揭晓：<b>' + r.symbol + "</b> · " + IV_CN[r.interval] + " · " + dateStr(h.start, true) + " 至 " + dateStr(h.end, true) + "</p>" +
+        '<div class="x-big"><div><span>本局盈亏</span><b class="' + cls(h.pnl) + '">' + fmtU(h.pnl, true) + ' U</b></div><div><span>手续费</span><b>' + fmtU(h.fees) + ' U</b></div><div><span>本局 R</span><b class="' + cls(h.r) + '">' + fmtR(h.r) + '</b></div><div><span>经过</span><b>' + h.bars + ' 根</b></div></div>' +
+        (r.liquidated ? '<p class="x-gate">账户已重置为 10,000 U。</p>' : "") +
+        '<p class="x-muted">价格轴已切换为真实价格。</p>' +
+        '<div class="x-row"><button class="btn" type="button" id="rmMore">揭晓后300根</button><button class="btn" type="button" id="rmNew">新片段</button><button class="btn" type="button" id="rmClose">关闭</button></div>';
+      $("rmMore").onclick = function () { close(); revealMore(); };
+      $("rmNew").onclick = function () { close(); newRound(); };
+      $("rmClose").onclick = close;
+    };
+  }
+  function sessionModal(s) {
+    return function (bx, close) {
+      bx.innerHTML = '<h2>第 ' + s.idx + ' 组完成（20 局）</h2><div class="x-big">' +
+        '<div><span>本组盈亏</span><b class="' + cls(s.pnl) + '">' + fmtU(s.pnl, true) + ' U</b></div>' +
+        '<div><span>胜率</span><b>' + (s.traded ? Math.round((s.wins / s.traded) * 100) + "%" : "—") + '</b></div>' +
+        '<div><span>交易局数</span><b>' + s.traded + ' / 20</b></div><div><span>手续费</span><b>' + fmtU(s.fees) + ' U</b></div>' +
+        '<div><span>爆仓</span><b>' + s.liqs + ' 次</b></div><div><span>平均R</span><b>' + (s.rCount ? fmtR(s.rSum / s.rCount) : "—") + '</b></div></div>' +
+        '<p class="x-muted">新的一组已开始，进度归零；累计统计保留。</p><div class="x-row"><button class="btn" type="button" id="smOk">开始新一组</button></div>';
+      $("smOk").onclick = close;
+    };
+  }
+  function settingsModal() {
+    return function (bx, close) {
+      var s = DB.settings, st = DB.stats;
+      var chk = function (k, t) { return '<label class="x-check"><input type="checkbox" data-set="' + k + '"' + (s[k] ? " checked" : "") + " /> " + t + "</label>"; };
+      var hist = DB.history.slice(0, 30).map(function (h) {
+        var as = (h.trades || []).map(function (t) { return t.assess; }).filter(Boolean).join("/");
+        return "<tr><th scope=\"row\">" + h.symbol + "<small>" + IV_CN[h.interval] + "</small></th><td>" + dateStr(h.start) + '</td><td class="num ' + cls(h.pnl) + '">' + fmtU(h.pnl, true) + "</td><td>" + fmtR(h.r) + (h.liq ? " · 爆仓" : "") + "</td><td>" + (as || "—") + "</td></tr>";
+      }).join("");
+      bx.innerHTML = '<h2>设置</h2>' +
+        chk("discipline", "纪律模式（建议开启）") +
+        '<label class="x-field"><span>默认杠杆</span><input class="x-input" id="stLev" type="number" min="1" max="125" value="' + s.leverage + '" /><span>x</span></label>' +
+        '<label class="x-field"><span>风险 %</span><input class="x-input" id="stRisk" type="number" min="0.05" max="100" step="0.1" value="' + s.risk + '" /><span>%</span></label>' +
+        "<h4>指标</h4>" + chk("ma20", "MA20") + chk("ma60", "MA60") + chk("ema20", "EMA20") + chk("vol", "成交量") +
+        '<h4>纪律统计</h4><div class="x-big"><div><span>平均R</span><b>' + (st.rCount ? fmtR(st.rSum / st.rCount) : "—") + '</b></div><div><span>R胜率</span><b>' + (st.rCount ? Math.round((st.rWins / st.rCount) * 100) + "%" : "—") + '</b></div><div><span>自评 是/部分/否</span><b>' + st.selfYes + "/" + st.selfPart + "/" + st.selfNo + "</b></div></div>" +
+        '<h4>数据</h4><div class="x-row"><button class="btn" type="button" id="stExport">导出数据</button><button class="btn" type="button" id="stImport">导入数据</button><button class="btn" type="button" id="stResetBal">重置余额</button><button class="btn" type="button" id="stResetStats">重置统计</button></div>' +
+        '<p class="x-muted">' + (Store.ok ? "进度已自动保存在本浏览器。" : "浏览器存储不可用，请用导出数据手动保存。") + "</p>" +
+        '<div id="stDump" hidden><p class="x-muted">若下载被阻止，可复制下面的内容另存为 .json 文件；也可把内容粘贴进来后点“从文本导入”。</p><textarea class="x-area" id="stText" rows="5"></textarea><button class="btn" type="button" id="stFromText">从文本导入</button></div>' +
+        (hist ? '<h4>最近对局</h4><div class="table-wrap"><table class="x-table"><thead><tr><th scope="col">品种</th><th scope="col">日期</th><th scope="col">盈亏 U</th><th scope="col">R</th><th scope="col">自评</th></tr></thead><tbody>' + hist + "</tbody></table></div>" : "") +
+        '<div class="x-row"><button class="btn" type="button" id="stClose">完成</button></div>';
+      bx.querySelectorAll("[data-set]").forEach(function (c) {
+        c.onchange = function () { s[c.dataset.set] = c.checked; save(); applyIndicatorVis(); resetDiscUI(true); renderAll(); };
+      });
+      $("stLev").onchange = function () { var v = Math.max(1, Math.min(125, Math.round(num(this.value) || 20))); s.leverage = v; curLev = v; this.value = v; save(); renderAll(); };
+      $("stRisk").onchange = function () { var v = Math.max(0.05, Math.min(100, num(this.value) || 1)); s.risk = v; this.value = v; save(); renderAll(); };
+      $("stExport").onclick = function () {
+        var txt = JSON.stringify(DB, null, 1);
+        $("stDump").hidden = false; $("stText").value = txt;
+        try {
+          var a = document.createElement("a");
+          a.href = URL.createObjectURL(new Blob([txt], { type: "application/json" }));
+          a.download = "K线盲测训练器-" + todayStr() + ".json"; document.body.appendChild(a); a.click(); a.remove();
+        } catch (e) {}
+      };
+      $("stImport").onclick = function () { $("stDump").hidden = false; $("fileIn").value = ""; $("fileIn").click(); };
+      $("stFromText").onclick = function () { importText($("stText").value); };
+      $("stResetBal").onclick = function () { if (confirmSafe("确定把余额重置为 10,000 U？当前持仓与委托会被清除。")) { DB.balance = INIT; if (T && !T.ended) { T.pos = null; T.orders = []; T.startBalance = INIT; } save(); renderAll(); toast("余额已重置"); } };
+      $("stResetStats").onclick = function () { if (confirmSafe("确定清空所有统计与对局记录？")) { var d = defaults(); DB.stats = d.stats; DB.session = d.session; DB.sessions = []; DB.history = []; save(); renderAll(); toast("统计已重置"); close(); } };
+      $("stClose").onclick = close;
+    };
+  }
+  function confirmSafe(msg) { try { return window.confirm(msg); } catch (e) { return true; } }
+  function importText(txt) {
+    try {
+      var obj = JSON.parse(txt);
+      if (!obj || typeof obj !== "object" || !obj.settings) throw new Error();
+      DB = mergeDB(defaults(), obj); curLev = DB.settings.leverage; save();
+      if (T && !T.ended) T.startBalance = DB.balance;
+      applyIndicatorVis(); resetDiscUI(true); renderAll(); toast("数据已导入");
+    } catch (e) { toast("导入失败：文件格式不正确"); }
+  }
+  $("fileIn").onchange = function () {
+    var f = this.files && this.files[0]; if (!f) return;
+    var rd = new FileReader(); rd.onload = function () { importText(String(rd.result)); }; rd.onerror = function () { toast("读取文件失败"); }; rd.readAsText(f);
+  };
+
+  /* ---------- discipline UI ---------- */
+  function resetDiscUI(keep) {
+    if (!keep) { $("inReason").value = ""; }
+    var j = T ? T.judge : null;
+    if (j && !keep) { $("inReason").value = j.reason || ""; }
+    syncPlanInputs();
+  }
+  function syncPlanInputs() {
+    if (!V) return;
+    var map = V.mode === "daily" ? { entry: "dEntry", sl: "dSl", tp: "dTp" } : { entry: "plEntry", sl: "plSl", tp: "plTp" };
+    Object.keys(map).forEach(function (k) { var el = $(map[k]); if (document.activeElement !== el) el.value = V.plan[k] != null ? round4(V.plan[k]) : ""; });
+  }
+  function defaultPlan(r, dir) {
+    var m = r.nb[r.cur].close;
+    r.plan = { entry: round4(m), sl: round4(m * (1 - dir * 0.01)), tp: round4(m * (1 + dir * 0.02)) };
+  }
+  function renderPlan() {
+    if (!T || V !== T) return;
+    var pc = planCalc(), out = "", msg = "";
+    if (pc) {
+      out = "<dt>盈亏比 R:R</dt><dd>1 : " + pc.rr.toFixed(2) + "</dd><dt>止损距离</dt><dd>" + fmtPct(pc.d * 100) + "</dd>" +
+        "<dt>风险金额</dt><dd>" + fmtU(pc.risk) + " U</dd><dt>建议仓位（名义）</dt><dd>" + fmtU(pc.notional) + " U</dd>" +
+        "<dt>隐含杠杆</dt><dd>" + pc.implied.toFixed(1) + "x</dd><dt>往返手续费</dt><dd>" + fmtU(pc.fees) + " U</dd>" +
+        "<dt>止损亏损金额</dt><dd class=\"x-neg\">-" + fmtU(pc.loss) + " U</dd><dt>下单方式</dt><dd>" + (pc.kind === "market" ? "市价" : pc.kind === "limit" ? "限价" : "突破触发") + "</dd>";
+      if (!pc.valid) msg = pc.dir === 1 ? "做多需满足：止损 < 入场 < 目标" : "做空需满足：目标 < 入场 < 止损";
+      else if (pc.implied > 125) msg = "所需杠杆超过 125 倍";
+      else if (pc.rr < 1) msg = "盈亏比低于 1，请慎重";
+    }
+    $("plStats").innerHTML = out; $("planMsg").textContent = msg;
+  }
+  function pressSeg(id, v) { $(id).querySelectorAll("button").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.v) === String(v) ? "true" : "false"); }); }
+  function renderDisc() {
+    var on = DB.settings.discipline;
+    $("discOff").hidden = on; $("discOn").hidden = !on;
+    if (!on || !T) { $("waitCnt").textContent = ""; return; }
+    var j = T.judge, locked = j.at != null, live = !T.ended && !busy && V === T;
+    pressSeg("mktSeg", j.market); pressSeg("dirSeg", j.dir);
+    $("mktSeg").querySelectorAll("button").forEach(function (b) { b.disabled = locked || !live; });
+    $("dirSeg").querySelectorAll("button").forEach(function (b) {
+      var d = +b.dataset.v;
+      b.disabled = locked || !live || !j.market || j.market === "无序" || (j.market === "上涨趋势" && d !== 1) || (j.market === "下跌趋势" && d !== -1);
+    });
+    $("mktMsg").textContent = j.market === "无序" ? "无序行情，建议观望" : j.market === "上涨趋势" ? "顺势：只允许做多" : j.market === "下跌趋势" ? "顺势：只允许做空" : "";
+    $("inReason").disabled = locked || !live;
+    var len = $("inReason").value.trim().length;
+    $("reasonCnt").textContent = locked ? "" : len + " / 10 字";
+    $("bJudge").disabled = locked || !live || !j.market || (j.market !== "无序" && (!j.dir || len < 10));
+    $("bJudge").textContent = j.market === "无序" ? "确认观望" : "确认判断";
+    $("bRejudge").disabled = !locked || !live || !!T.pos;
+    $("step1Lbl").classList.toggle("is-done", locked);
+    var planOk = locked && j.market !== "无序";
+    $("step2Lbl").classList.toggle("is-done", planOk && planCalc() && planCalc().valid);
+    ["plEntry", "plSl", "plTp", "plRisk"].forEach(function (id) { $(id).disabled = !planOk || !live; });
+    if (document.activeElement !== $("plRisk")) $("plRisk").value = DB.settings.risk;
+    var chk = canOpen(j.dir);
+    $("bPlan").disabled = !chk[0] || !planOk;
+    var since = locked ? T.cur - j.at : T.cur - T.startCur;
+    $("waitCnt").textContent = (locked ? "判断后已等待 " : "开局已等待 ") + since + " 根";
+    renderPlan();
+  }
+
+  /* ---------- render ---------- */
+  function fmtT(p) { if (p == null) return "—"; return T && T.revealed ? fmtReal((p * T.factor) / 100) : fmtN(p); }
+  function renderStats() {
+    var st = DB.stats, eq = T && !T.ended ? equity() : DB.balance;
+    var rp = T ? (T.ended ? T.pnl : equity() - T.startBalance) : null;
+    $("sEq").textContent = fmtU(eq) + " U";
+    $("sRound").innerHTML = rp == null ? "—" : '<span class="' + cls(rp) + '">' + fmtU(rp, true) + "</span>";
+    $("sSess").textContent = DB.session.n + "/" + SESSION;
+    $("sTotal").textContent = st.rounds;
+    $("sWin").textContent = st.traded ? Math.round((st.wins / st.traded) * 100) + "%" : "—";
+    $("sPnl").innerHTML = '<span class="' + cls(st.pnl) + '">' + fmtU(st.pnl, true) + "</span>";
+    $("sFee").textContent = fmtU(st.fees);
+    $("sLiq").textContent = st.liqs;
+    $("sAvgR").textContent = st.rCount ? fmtR(st.rSum / st.rCount) : "—";
+    $("modeTag").textContent = V && V.mode === "daily" ? "每日一题 " + V.date : "训练模式 · 第 " + DB.session.idx + " 组";
+  }
+  function renderControls() {
+    var tr = V && V === T && T, live = tr && !T.ended && !busy;
+    $("pNext").disabled = !live; $("pPlay").disabled = !live;
+    $("pEnd").disabled = !live; $("pNew").disabled = busy;
+    $("pMore").disabled = !(tr && T.ended && !T.moreShown && !busy);
+    $("selIv").disabled = busy; $("btnDaily").disabled = busy;
+    updDrawBtns();
+    $("roundInfo").textContent = !V ? "" : V.mode === "daily" ? (V.answer ? "已揭晓" : "盲测 150 根") : T.ended ? "已结束 · 第 " + (T.cur - T.startCur) + " 根" : "第 " + (T.cur - T.startCur) + " 根 · 剩余 " + (T.lastPlay - T.cur);
+    var rv = $("reveal");
+    if (V && V.revealed) {
+      rv.hidden = false;
+      rv.innerHTML = "<b>" + V.symbol + "</b> · " + IV_CN[V.interval] + "<br><span class=\"x-muted\">" + dateStr(V.raw[0].t, true) + " 至 " + dateStr(V.raw[V.cur].t, true) + "</span>";
+    } else rv.hidden = true;
+  }
+  function renderOrderPanel() {
+    var live = T && V === T && !T.ended && !busy;
+    $("availTxt").textContent = "可用 " + (T ? fmtU(avail()) : fmtU(DB.balance)) + " U";
+    $("levOut").textContent = curLev + "x"; $("inLev").value = curLev;
+    pressSeg("ordType", ordType); $("limitRow").hidden = ordType !== "limit";
+    $("oTpRow").hidden = $("oSlRow").hidden = DB.settings.discipline;
+    var m = num($("inMargin").value) || 0;
+    $("ordCalc").textContent = "名义价值 " + fmtU(m * curLev) + " U · 预估手续费 " + fmtU(m * curLev * (ordType === "limit" ? MAKER : TAKER)) + " U";
+    var cL = canOpen(1), cS = canOpen(-1);
+    $("bLong").disabled = !cL[0]; $("bShort").disabled = !cS[0];
+    var msg = !T ? "" : T.ended ? "本局已结束，点“新片段”继续" : V !== T ? "每日一题模式中" : DB.settings.discipline && !cL[0] && !cS[0] ? (cL[1] || cS[1]) : "";
+    $("gateMsg").textContent = msg;
+    ["inMargin", "inLimit", "inLev", "inOTp", "inOSl"].forEach(function (id) { $(id).disabled = !live; });
+    $("ordType").querySelectorAll("button").forEach(function (b) { b.disabled = !live; });
+    $("quickPct").querySelectorAll("button").forEach(function (b) { b.disabled = !live; });
+    var p = T && T.pos;
+    $("posBrief").innerHTML = p ? (p.side === 1 ? '<span class="x-pos">多</span>' : '<span class="x-neg">空</span>') + " " + fmtU(p.qty * mark()) + " U · " + '<span class="' + cls(upnl()) + '">' + fmtU(upnl(), true) + "</span>" : "无持仓";
+    if (p && document.activeElement !== $("inTp") && document.activeElement !== $("inSl") && !$("posPanel").contains(document.activeElement)) {
+      $("inTp").value = p.tp != null ? round4(p.tp) : ""; $("inSl").value = p.sl != null ? round4(p.sl) : "";
+    }
+    if (!p) { $("inTp").value = ""; $("inSl").value = ""; }
+    ["inTp", "inSl", "bTpSl"].forEach(function (id) { $(id).disabled = !p || !live; });
+    $("closePct").querySelectorAll("button").forEach(function (b) { b.disabled = !p || !live; });
+  }
+  function table(head, rows) {
+    return '<div class="table-wrap"><table class="x-table"><thead><tr>' + head.map(function (h) { return '<th scope="col">' + h + "</th>"; }).join("") + "</tr></thead><tbody>" + rows.join("") + "</tbody></table></div>";
+  }
+  function renderTabs() {
+    document.querySelectorAll("[data-tab]").forEach(function (b) { b.setAttribute("aria-selected", b.dataset.tab === tab ? "true" : "false"); });
+    var el = $("tabBody"), html = "";
+    if (!T) { el.innerHTML = '<p class="x-empty">加载片段后显示。</p>'; return; }
+    var live = !T.ended && V === T && !busy;
+    if (tab === "pos") {
+      var p = T.pos;
+      if (!p) html = '<p class="x-empty">暂无持仓。</p>';
+      else {
+        var u = upnl(), mg = usedMargin();
+        html = table(["方向", "名义 U", "开仓价", "标记价", "未实现盈亏", "收益率", "强平价", "止盈 / 止损", "杠杆", "操作"], [
+          '<tr><th scope="row" class="' + (p.side === 1 ? "x-pos" : "x-neg") + '">' + (p.side === 1 ? "做多" : "做空") + '</th><td class="num">' + fmtU(p.qty * mark()) + "</td><td>" + fmtT(p.entry) + "</td><td>" + fmtT(mark()) + '</td><td class="num ' + cls(u) + '">' + fmtU(u, true) + '</td><td class="' + cls(u) + '">' + fmtPct((u / mg) * 100, true) + "</td><td>" + fmtT(liqPrice()) + "</td><td>" + fmtT(p.tp) + " / " + fmtT(p.sl) + "</td><td>" + p.lev + "x</td><td>" +
+          (live ? '<button class="btn" type="button" data-close="50">平50%</button> <button class="btn" type="button" data-close="100">全平</button>' : "") + "</td></tr>"
+        ]);
+      }
+    } else if (tab === "ord") {
+      if (!T.orders.length) html = '<p class="x-empty">暂无委托。</p>';
+      else html = table(["方向", "类型", "委托价", "名义 U", "止盈 / 止损", "挂单时", "操作"], T.orders.map(function (o) {
+        return '<tr><th scope="row" class="' + (o.side === 1 ? "x-pos" : "x-neg") + '">' + (o.side === 1 ? "买入" : "卖出") + "</th><td>" + (o.kind === "limit" ? "限价" : "突破触发") + "</td><td>" + fmtT(o.price) + '</td><td class="num">' + fmtU(o.qty * o.price) + "</td><td>" + fmtT(o.tp) + " / " + fmtT(o.sl) + "</td><td>第" + o.placedBar + '根</td><td><button class="btn" type="button" data-cancel="' + o.id + '">撤单</button></td></tr>';
+      })) + '<div class="links" style="margin-top: 8px"><button class="btn" type="button" id="cancelAll">全部撤单</button></div>';
+    } else if (tab === "fills") {
+      if (!T.fills.length) html = '<p class="x-empty">暂无成交。</p>';
+      else html = table(["时间", "操作", "类型", "成交价", "名义 U", "手续费", "已实现盈亏"], T.fills.slice().reverse().map(function (f) {
+        return '<tr><th scope="row">第' + f.bar + "根</th><td>" + f.action + "</td><td>" + f.type + "</td><td>" + fmtT(f.price) + '</td><td class="num">' + fmtU(f.notional) + "</td><td>" + fmtU(f.fee) + '</td><td class="' + cls(f.pnl) + '">' + (f.pnl == null ? "—" : fmtU(f.pnl, true)) + "</td></tr>";
+      }));
+    } else {
+      var j = T.judge;
+      html = '<div class="x-grid2"><div><h4>本局</h4><dl class="x-kv">' +
+        "<dt>品种</dt><dd>" + (T.revealed ? T.symbol + " · " + IV_CN[T.interval] : "盲测中") + "</dd>" +
+        "<dt>日期</dt><dd>" + (T.revealed ? dateStr(T.raw[0].t) : "隐藏") + "</dd>" +
+        "<dt>行情判断</dt><dd>" + (j.market || "—") + (j.dir ? " · " + (j.dir === 1 ? "做多" : "做空") : "") + "</dd>" +
+        "<dt>本局盈亏</dt><dd class=\"" + cls(T.ended ? T.pnl : equity() - T.startBalance) + "\">" + fmtU(T.ended ? T.pnl : equity() - T.startBalance, true) + " U</dd>" +
+        "<dt>手续费</dt><dd>" + fmtU(T.fees) + " U</dd><dt>成交笔数</dt><dd>" + T.fills.length + "</dd></dl>" +
+        (j.reason ? '<p class="x-muted" style="margin-top: 8px">入场理由：' + esc(j.reason) + "</p>" : "") + "</div><div><h4>交易</h4>" +
+        (T.trades.length ? '<ul class="x-list">' + T.trades.map(function (t) {
+          return "<li><span>#" + t.n + " " + (t.side === 1 ? "多" : "空") + " · 第" + t.openBar + "→" + t.closeBar + "根" + (t.assess ? " · 自评：" + t.assess : "") + '</span><span class="' + cls(t.net) + '">' + fmtU(t.net, true) + " U · " + fmtR(t.r) + "</span></li>";
+        }).join("") + "</ul>" : '<p class="x-empty">本局尚无完成的交易。</p>') + "</div></div>";
+    }
+    el.innerHTML = html;
+  }
+  function renderDaily() {
+    if (!D) return;
+    $("dDate").textContent = D.date;
+    var a = D.answer, locked = !!a || busy;
+    pressSeg("dDir", D.dDir);
+    $("dDir").querySelectorAll("button").forEach(function (b) { b.disabled = locked; });
+    ["dEntry", "dSl", "dTp", "dReason"].forEach(function (id) { $(id).disabled = locked; });
+    $("dLines").disabled = locked || !D.dDir || D.dDir === "wait";
+    $("dSubmit").disabled = locked; $("dSubmit").hidden = !!a; $("dLines").hidden = !!a;
+    if (a) {
+      var r = a.result, dirTxt = a.dir === "up" ? "看涨" : a.dir === "down" ? "看跌" : "观望";
+      $("dMsg").textContent = "";
+      $("dResult").innerHTML = '<dl class="x-kv"><dt>揭晓</dt><dd>' + a.symbol + " · " + dateStr(a.start) + "</dd><dt>你的答案</dt><dd>" + dirTxt + (r.dirOk == null ? "" : r.dirOk ? " ✓" : " ✗") + "</dd>" +
+        "<dt>50 根后</dt><dd class=\"" + cls(r.moves[50]) + "\">" + fmtPct(r.moves[50], true) + "</dd><dt>100 根后</dt><dd class=\"" + cls(r.moves[100]) + "\">" + fmtPct(r.moves[100], true) + "</dd><dt>500 根后</dt><dd class=\"" + cls(r.moves[500]) + "\">" + fmtPct(r.moves[500], true) + "</dd>" +
+        (r.plan ? "<dt>计划结果</dt><dd>" + r.plan + "</dd><dt>R</dt><dd class=\"" + cls(r.r) + "\">" + fmtR(r.r) + "</dd>" : "") + "</dl>" +
+        (a.reason ? '<p class="x-muted">理由：' + esc(a.reason) + "</p>" : "") + '<p class="x-muted">今日已作答，明天再来。</p>';
+    } else $("dResult").innerHTML = "";
+    var keys = Object.keys(DB.daily).sort().reverse();
+    $("dHist").innerHTML = keys.length ? keys.map(function (k) {
+      var x = DB.daily[k], r = x.result || { moves: {} };
+      return "<li><span>" + k + " · " + x.symbol + " · " + (x.dir === "up" ? "看涨" : x.dir === "down" ? "看跌" : "观望") + '</span><span class="' + cls(r.r != null ? r.r : r.moves[100]) + '">' + (r.r != null ? fmtR(r.r) : "100根 " + fmtPct(r.moves[100], true)) + "</span></li>";
+    }).join("") : '<li><span class="x-muted">还没有答题记录。</span></li>';
+  }
+  function syncDailyInputs() {
+    if (!D) return;
+    var a = D.answer;
+    $("dReason").value = a ? a.reason || "" : "";
+    $("dMsg").textContent = "";
+    syncPlanInputs();
+  }
+  function showSide() {
+    var daily = V && V.mode === "daily";
+    $("tradeSide").hidden = daily; $("dailySide").hidden = !daily;
+  }
+  function renderAll() {
+    try {
+      renderStats(); renderControls(); renderOrderPanel(); renderDisc(); renderTabs();
+      if (V && V.mode === "daily") renderDaily();
+      refreshPriceLines();
+    } catch (e) { if (window.console) console.error(e); }
+  }
+
+  /* ---------- events ---------- */
+  $("pNext").onclick = function () { setPlaying(false); step(); };
+  $("pPlay").onclick = function () { setPlaying(!playTimer); };
+  $("pSpeed").onchange = function () { DB.settings.speed = +this.value; save(); if (playTimer) setPlaying(true); };
+  $("pEnd").onclick = function () { endRound("手动结束"); };
+  $("pNew").onclick = function () { if (V !== T && T) { V = T; showSide(); } newRound(); };
+  $("pMore").onclick = revealMore;
+  $("selIv").onchange = function () { DB.settings.interval = this.value; save(); toast("周期已切换为 " + IV_CN[this.value] + "，从下一个片段生效"); };
+  $("btnDaily").onclick = openDaily;
+  $("dBack").onclick = backToTraining;
+  $("btnSettings").onclick = function () { queueModal(settingsModal()); };
+  document.querySelectorAll("[data-tool]").forEach(function (b) { b.onclick = function () { setTool(tool === b.dataset.tool ? null : b.dataset.tool); }; });
+  document.querySelectorAll("[data-ind]").forEach(function (b) { b.onclick = function () { var k = b.dataset.ind; DB.settings[k] = !DB.settings[k]; save(); applyIndicatorVis(); }; });
+  $("tUndo").onclick = function () { if (V) { if (V.pending) V.pending = null; else V.drawings.pop(); } updDrawBtns(); toast("已撤销"); };
+  $("tClear").onclick = function () { if (V) { V.drawings = []; V.pending = null; } setTool(null); toast("画线已清除"); };
+  $("tFit").onclick = function () { if (chart && V) { chart.timeScale().fitContent(); toast("已适应屏幕"); } };
+  document.querySelectorAll("[data-tab]").forEach(function (b) { b.onclick = function () { tab = b.dataset.tab; renderTabs(); }; });
+  $("tabBody").addEventListener("click", function (e) {
+    var t = e.target.closest("button"); if (!t || !T) return;
+    if (t.dataset.close) closePct(+t.dataset.close);
+    else if (t.dataset.cancel) { T.orders = T.orders.filter(function (o) { return o.id !== +t.dataset.cancel; }); renderAll(); }
+    else if (t.id === "cancelAll") { T.orders = []; renderAll(); toast("已撤销全部委托"); }
+  });
+  $("ordType").querySelectorAll("button").forEach(function (b) { b.onclick = function () { ordType = b.dataset.v; if (ordType === "limit" && T && !$("inLimit").value) $("inLimit").value = round4(mark()); renderOrderPanel(); }; });
+  $("inLev").oninput = function () { curLev = +this.value; renderOrderPanel(); };
+  $("inMargin").oninput = renderOrderPanel;
+  $("quickPct").querySelectorAll("button").forEach(function (b) { b.onclick = function () { if (!T) return; var a = avail() * (+b.dataset.v / 100) / (1 + curLev * TAKER); $("inMargin").value = Math.floor(a * 100) / 100; renderOrderPanel(); }; });
+  $("bLong").onclick = function () { placeManual(1); };
+  $("bShort").onclick = function () { placeManual(-1); };
+  $("bTpSl").onclick = setTpSl;
+  $("closePct").querySelectorAll("button").forEach(function (b) { b.onclick = function () { closePct(+b.dataset.v); }; });
+  $("bDiscOn").onclick = function () { DB.settings.discipline = true; save(); renderAll(); };
+  $("mktSeg").querySelectorAll("button").forEach(function (b) { b.onclick = function () {
+    if (!T) return; var j = T.judge; j.market = b.dataset.v;
+    j.dir = j.market === "上涨趋势" ? 1 : j.market === "下跌趋势" ? -1 : j.market === "无序" ? null : j.dir;
+    renderDisc();
+  }; });
+  $("dirSeg").querySelectorAll("button").forEach(function (b) { b.onclick = function () { if (T) { T.judge.dir = +b.dataset.v; renderDisc(); } }; });
+  $("inReason").oninput = renderDisc;
+  $("bJudge").onclick = function () {
+    if (!T) return; var j = T.judge;
+    j.reason = $("inReason").value.trim(); j.at = T.cur;
+    if (j.market !== "无序") { defaultPlan(T, j.dir); syncPlanInputs(); toast("已进入第二步：拖动图上的入场、止损、目标线"); }
+    else toast("无序行情，建议观望");
+    renderAll();
+  };
+  $("bRejudge").onclick = function () { if (!T) return; T.judge = { market: null, dir: null, reason: T.judge.reason, at: null }; T.plan = { entry: null, sl: null, tp: null }; syncPlanInputs(); renderAll(); };
+  [["plEntry", "entry"], ["plSl", "sl"], ["plTp", "tp"], ["dEntry", "entry"], ["dSl", "sl"], ["dTp", "tp"]].forEach(function (pr) {
+    $(pr[0]).addEventListener("input", function () { if (V) { var v = num(this.value); V.plan[pr[1]] = v > 0 ? v : null; renderPlan(); renderDisc(); } });
+  });
+  $("plRisk").onchange = function () { var v = Math.max(0.05, Math.min(100, num(this.value) || 1)); DB.settings.risk = v; this.value = v; save(); renderAll(); };
+  $("bPlan").onclick = placePlan;
+  $("dDir").querySelectorAll("button").forEach(function (b) { b.onclick = function () { if (D && !D.answer) { D.dDir = b.dataset.v; if (D.dDir === "wait") D.plan = { entry: null, sl: null, tp: null }; syncPlanInputs(); renderDaily(); } }; });
+  $("dLines").onclick = function () { if (D && D.dDir && D.dDir !== "wait") { defaultPlan(D, D.dDir === "up" ? 1 : -1); syncPlanInputs(); renderDaily(); } };
+  $("dSubmit").onclick = submitDaily;
+  $("modal").addEventListener("click", function (e) { if (e.target === this && $("modalBox").querySelector("#stClose")) closeModal(); });
+  document.addEventListener("keydown", function (e) {
+    var a = document.activeElement, tag = a && a.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (a && a.isContentEditable)) return;
+    if (e.key === "Escape") { if (mOpen && $("modalBox").querySelector("#stClose")) closeModal(); else setTool(null); return; }
+    if (mOpen) return;
+    if (e.key === " " || e.code === "Space" || e.key === "ArrowRight") {
+      e.preventDefault(); setPlaying(false); step();
+    }
+  });
+
+  /* ---------- init ---------- */
+  if (!Store.ok) $("storeNote").hidden = false;
+  $("selIv").value = DB.settings.interval; $("pSpeed").value = String(DB.settings.speed);
+  if (!window.LightweightCharts) {
+    setLoading("err", "图表库加载失败，请检查网络后刷新页面。", function () { location.reload(); });
+    return;
+  }
+  try { initChart(); } catch (e) { setLoading("err", "图表初始化失败：" + e.message, function () { location.reload(); }); return; }
+  window.addEventListener("resize", function () { if (chart) chart.timeScale().applyOptions({}); });
+  renderAll();
+  newRound();
+})();
+    </script>
+  </body>
+</html>
