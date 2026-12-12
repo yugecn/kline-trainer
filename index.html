@@ -16,28 +16,38 @@
       :root, :root[data-theme] { color-scheme: dark; }
       [hidden] { display: none !important; }
       :root { --x-blue: #4c8dff; --x-up: var(--fill-system-green); --x-down: var(--fill-system-red); }
-      html, body { height: 100%; }
-      body { overflow: hidden; }
-      .x-app { display: grid; grid-template-rows: auto auto minmax(0, 1fr); height: 100vh; height: 100dvh; font-variant-numeric: tabular-nums; }
-      .x-top { display: flex; align-items: center; gap: 16px; padding: 8px 12px; border-bottom: 1px solid var(--stroke-primary); min-width: 0; }
-      .x-brand { display: flex; flex-direction: column; gap: 2px; flex: none; }
+      .x-app { display: block; font-variant-numeric: tabular-nums; }
+      .x-top { display: flex; align-items: center; gap: 14px; padding: 4px 12px; min-height: 40px; border-bottom: 1px solid var(--stroke-primary); min-width: 0; }
+      .x-brand { display: flex; align-items: baseline; gap: 8px; flex: none; white-space: nowrap; }
       .x-brand b { font: var(--type-label); }
       .x-brand span { font: var(--type-caption); color: var(--text-secondary); }
-      .x-stats { display: flex; gap: 18px; overflow-x: auto; flex: 1; min-width: 0; scrollbar-width: none; }
-      .x-stat { display: flex; flex-direction: column; gap: 2px; flex: none; }
+      .x-stats { display: flex; flex-wrap: nowrap; gap: 14px; overflow-x: auto; flex: 1; min-width: 0; scrollbar-width: thin; }
+      .x-stat { display: flex; align-items: baseline; gap: 5px; flex: none; white-space: nowrap; }
       .x-stat span { font: var(--type-caption); color: var(--text-secondary); white-space: nowrap; }
-      .x-stat b { font: var(--type-label); white-space: nowrap; }
+      .x-stat b { font: var(--type-tag); white-space: nowrap; }
       .x-topbtns { display: flex; gap: 6px; flex: none; }
+      .x-topbtns .btn { min-height: 30px; padding-block: 2px; }
       .x-pos { color: var(--x-up); }
       .x-neg { color: var(--x-down); }
       .x-muted { color: var(--text-secondary); font: var(--type-caption); }
       .x-note { padding: 6px 12px; font: var(--type-caption); color: var(--text-primary); background: var(--stroke-system-orange); border-bottom: 1px solid var(--stroke-primary); }
-      .x-body { display: grid; grid-template-columns: minmax(0, 1fr) 340px; min-height: 0; }
-      .x-main { display: grid; grid-template-rows: auto minmax(0, 1fr) auto 230px; min-height: 0; min-width: 0; border-right: 1px solid var(--stroke-primary); }
-      .x-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 12px; }
-      .x-bar + .x-bar { border-top: 1px solid var(--stroke-secondary); }
-      .x-sep { width: 1px; align-self: stretch; background: var(--stroke-primary); margin-inline: 4px; }
-      .x-chartbox { position: relative; min-height: 0; border-top: 1px solid var(--stroke-secondary); touch-action: none; }
+      .x-body { display: grid; grid-template-columns: minmax(0, 1fr) 300px; align-items: start; }
+      .x-body.is-collapsed { grid-template-columns: minmax(0, 1fr); }
+      .x-body.is-collapsed .x-side { display: none; }
+      .x-main { display: grid; grid-template-rows: auto auto auto; min-width: 0; border-right: 1px solid var(--stroke-primary); }
+      .x-body.is-collapsed .x-main { border-right: 0; }
+      .x-bar { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px; padding: 4px 8px; overflow-x: auto; scrollbar-width: thin; }
+      .x-bar > * { flex: none; }
+      .x-bar .btn { min-height: 28px; padding: 2px 9px; font: var(--type-small); white-space: nowrap; }
+      .x-bar .x-select { min-height: 28px; padding: 2px 8px; }
+      .x-bar .x-muted { white-space: nowrap; }
+      .x-grow { flex: 1 0 8px !important; }
+      .x-sep { width: 1px; align-self: stretch; background: var(--stroke-primary); margin-inline: 3px; }
+      .x-chartbox { position: relative; height: var(--x-chart-h, max(600px, calc(100vh - 140px))); border-top: 1px solid var(--stroke-secondary); touch-action: none; }
+      .x-resize { height: 12px; cursor: ns-resize; touch-action: none; display: grid; place-items: center; border-top: 1px solid var(--stroke-secondary); border-bottom: 1px solid var(--stroke-primary); user-select: none; }
+      .x-resize::before { content: ""; width: 44px; height: 4px; border-radius: var(--r-pill); background: var(--stroke-primary); }
+      .x-resize:hover::before, .x-resize.is-drag::before, .x-resize:focus-visible::before { background: var(--text-secondary); }
+      .x-resize:focus-visible { outline: 2px solid var(--x-blue); outline-offset: -2px; }
       #chart { position: absolute; inset: 0; }
       #overlay { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
       .x-chartbox.x-cross, .x-chartbox.x-cross * { cursor: crosshair !important; }
@@ -57,15 +67,15 @@
       .x-input { width: 100%; }
       .x-area { width: 100%; min-height: 64px; resize: vertical; font: var(--type-small); }
       .x-input:focus, .x-area:focus, .x-select:focus { outline: 2px solid var(--x-blue); outline-offset: -1px; }
-      .x-tabs { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; border-top: 1px solid var(--stroke-primary); }
+      .x-tabs { display: grid; grid-template-rows: auto auto; border-top: 1px solid var(--stroke-primary); }
       .x-tablist { display: flex; gap: 4px; padding: 6px 12px 0; overflow-x: auto; }
       .x-tablist button { font: var(--type-label); color: var(--text-secondary); background: none; border: 0; border-bottom: 2px solid transparent; padding: 6px 10px; min-height: 36px; cursor: pointer; white-space: nowrap; }
       .x-tablist button[aria-selected="true"] { color: var(--text-primary); border-bottom-color: var(--text-primary); }
-      .x-tabbody { overflow: auto; padding: 4px 12px 12px; min-height: 0; }
+      .x-tabbody { overflow: auto; padding: 4px 12px 16px; min-height: 220px; }
       .x-table th, .x-table td { padding: 7px 10px; white-space: nowrap; vertical-align: middle; }
       .x-table td .btn { min-height: 26px; padding: 2px 8px; }
       .x-empty { padding: 16px 0; color: var(--text-secondary); font: var(--type-small); }
-      .x-side { overflow-y: auto; padding: 12px; display: grid; gap: 12px; align-content: start; min-height: 0; }
+      .x-side { position: sticky; top: 0; height: 100vh; overflow-y: auto; overscroll-behavior: contain; padding: 12px; display: grid; gap: 12px; align-content: start; min-height: 0; min-width: 0; }
       .x-panel { background: var(--fill-tertiary); border-radius: var(--r-m); padding: 14px; display: grid; gap: 10px; }
       .x-panel h3 { font: var(--type-label); display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
       .x-panel h3 small { font: var(--type-caption); color: var(--text-secondary); }
@@ -107,15 +117,16 @@
       .x-stack[hidden], .x-field[hidden], .x-panel[hidden] { display: none; }
       .x-grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; padding-top: 8px; }
       @media (max-width: 900px) {
-        body { overflow: auto; }
-        .x-app { height: auto; grid-template-rows: auto auto auto; }
-        .x-top { flex-wrap: wrap; }
+        .x-top { flex-wrap: wrap; row-gap: 4px; }
         .x-stats { order: 3; flex-basis: 100%; }
-        .x-body { grid-template-columns: minmax(0, 1fr); }
-        .x-main { grid-template-rows: auto 58vh auto auto; border-right: 0; }
+        .x-body, .x-body.is-collapsed { grid-template-columns: minmax(0, 1fr); }
+        .x-body.is-collapsed .x-side { display: grid; }
+        #tSide { display: none; }
+        .x-main { border-right: 0; }
+        .x-chartbox { height: var(--x-chart-h, 72vh); min-height: 70vh; }
         .x-tabbody { max-height: 360px; }
-        .x-side { overflow: visible; border-top: 1px solid var(--stroke-primary); }
-        .x-bar .btn, .x-select { min-height: var(--tap); }
+        .x-side { position: static; height: auto !important; overflow: visible; border-top: 1px solid var(--stroke-primary); }
+        .x-bar .btn, .x-select, .x-topbtns .btn { min-height: var(--tap); }
         .x-seg button, .x-tablist button { min-height: var(--tap); }
       }
     </style>
@@ -145,25 +156,6 @@
       <div class="x-body">
         <section class="x-main" aria-label="图表">
           <div class="x-bar">
-            <button class="btn x-tool" type="button" data-tool="h" aria-pressed="false">水平线</button>
-            <button class="btn x-tool" type="button" data-tool="trend" aria-pressed="false">趋势线</button>
-            <button class="btn x-tool" type="button" data-tool="fib" aria-pressed="false">斐波那契回撤</button>
-            <button class="btn" type="button" id="tUndo">撤销</button>
-            <button class="btn" type="button" id="tClear">清除</button>
-            <button class="btn" type="button" id="tFit">适应屏幕</button>
-            <span class="x-sep"></span>
-            <button class="btn x-tool" type="button" data-ind="ma20" aria-pressed="false"><i class="x-swatch" style="background: var(--chart-5)"></i>MA20</button>
-            <button class="btn x-tool" type="button" data-ind="ma60" aria-pressed="false"><i class="x-swatch" style="background: var(--chart-4)"></i>MA60</button>
-            <button class="btn x-tool" type="button" data-ind="ema20" aria-pressed="false"><i class="x-swatch" style="background: var(--chart-6)"></i>EMA20</button>
-            <button class="btn x-tool" type="button" data-ind="vol" aria-pressed="false">成交量</button>
-          </div>
-          <div class="x-chartbox" id="chartbox">
-            <div id="chart"></div>
-            <canvas id="overlay"></canvas>
-            <div class="x-reveal" id="reveal" hidden></div>
-            <div class="x-loading" id="loading"><div><span class="x-spin"></span><p>正在加载行情…</p></div></div>
-          </div>
-          <div class="x-bar">
             <button class="btn" type="button" id="pNext">下一根 <kbd>空格 / →</kbd></button>
             <button class="btn" type="button" id="pPlay">播放</button>
             <select class="x-select" id="pSpeed" aria-label="播放速度">
@@ -183,20 +175,33 @@
               <option value="4h">4小时</option>
               <option value="1d">1天</option>
             </select>
+            <span class="x-sep"></span>
+            <button class="btn x-tool" type="button" data-tool="h" aria-pressed="false">水平线</button>
+            <button class="btn x-tool" type="button" data-tool="trend" aria-pressed="false">趋势线</button>
+            <button class="btn x-tool" type="button" data-tool="fib" aria-pressed="false">斐波那契回撤</button>
+            <button class="btn" type="button" id="tUndo">撤销</button>
+            <button class="btn" type="button" id="tClear">清除</button>
+            <button class="btn" type="button" id="tFit">适应屏幕</button>
+            <span class="x-sep"></span>
+            <button class="btn x-tool" type="button" data-ind="ma20" aria-pressed="false"><i class="x-swatch" style="background: var(--chart-5)"></i>MA20</button>
+            <button class="btn x-tool" type="button" data-ind="ma60" aria-pressed="false"><i class="x-swatch" style="background: var(--chart-4)"></i>MA60</button>
+            <button class="btn x-tool" type="button" data-ind="ema20" aria-pressed="false"><i class="x-swatch" style="background: var(--chart-6)"></i>EMA20</button>
+            <button class="btn x-tool" type="button" data-ind="vol" aria-pressed="false">成交量</button>
+            <span class="x-sep"></span>
             <span class="x-muted" id="roundInfo"></span>
+            <span class="x-grow"></span>
+            <button class="btn" type="button" id="tSide" aria-pressed="false" aria-controls="sidePanel">收起面板 ›</button>
           </div>
-          <div class="x-tabs">
-            <div class="x-tablist" role="tablist">
-              <button type="button" role="tab" data-tab="pos" aria-selected="true">持仓</button>
-              <button type="button" role="tab" data-tab="ord" aria-selected="false">委托</button>
-              <button type="button" role="tab" data-tab="fills" aria-selected="false">成交记录</button>
-              <button type="button" role="tab" data-tab="review" aria-selected="false">本局复盘</button>
-            </div>
-            <div class="x-tabbody" id="tabBody" role="tabpanel"></div>
+          <div class="x-chartbox" id="chartbox">
+            <div id="chart"></div>
+            <canvas id="overlay"></canvas>
+            <div class="x-reveal" id="reveal" hidden></div>
+            <div class="x-loading" id="loading"><div><span class="x-spin"></span><p>正在加载行情…</p></div></div>
           </div>
+          <div class="x-resize" id="chartResize" role="separator" aria-orientation="horizontal" aria-label="拖动调整图表高度" tabindex="0" title="拖动调整图表高度，双击恢复默认"></div>
         </section>
 
-        <aside class="x-side" aria-label="交易面板">
+        <aside class="x-side" id="sidePanel" aria-label="交易面板">
           <div id="tradeSide" class="x-stack">
             <section class="x-panel" id="orderPanel">
               <h3>下单 <small id="availTxt">可用 —</small></h3>
@@ -304,6 +309,15 @@
           </div>
         </aside>
       </div>
+      <section class="x-tabs" aria-label="持仓与记录">
+        <div class="x-tablist" role="tablist">
+          <button type="button" role="tab" data-tab="pos" aria-selected="true">持仓</button>
+          <button type="button" role="tab" data-tab="ord" aria-selected="false">委托</button>
+          <button type="button" role="tab" data-tab="fills" aria-selected="false">成交记录</button>
+          <button type="button" role="tab" data-tab="review" aria-selected="false">本局复盘</button>
+        </div>
+        <div class="x-tabbody" id="tabBody" role="tabpanel"></div>
+      </section>
     </div>
 
     <div class="x-modal" id="modal" hidden><div class="x-modalbox" id="modalBox" role="dialog" aria-modal="true"></div></div>
@@ -541,7 +555,8 @@
   function initChart() {
     readColors();
     chart = LightweightCharts.createChart($("chart"), {
-      autoSize: true,
+      autoSize: false,
+      width: Math.max(1, $("chart").clientWidth), height: Math.max(1, $("chart").clientHeight),
       layout: { attributionLogo: false, background: { type: "solid", color: "transparent" }, textColor: COL.text, fontFamily: "Geist, -apple-system, sans-serif", fontSize: 12 },
       grid: { vertLines: { color: COL.grid }, horzLines: { color: COL.grid } },
       rightPriceScale: { borderColor: COL.border, scaleMargins: { top: 0.08, bottom: 0.22 } },
@@ -1470,7 +1485,51 @@
     return;
   }
   try { initChart(); } catch (e) { setLoading("err", "图表初始化失败：" + e.message, function () { location.reload(); }); return; }
-  window.addEventListener("resize", function () { if (chart) chart.timeScale().applyOptions({}); });
+  /* ---------- layout: chart height, side panel, resize ---------- */
+  (function () {
+    var LKEY = "kbt_layout", L = Store.get(LKEY) || {}, body = document.querySelector(".x-body"), main = document.querySelector(".x-main"), side = $("sidePanel"), handle = $("chartResize"), tSide = $("tSide");
+    var mq = window.matchMedia("(max-width: 900px)");
+    function saveL() { Store.set(LKEY, L); }
+    function minH() { return mq.matches ? Math.round(window.innerHeight * 0.7) : 360; }
+    function clampH(h) { return Math.round(Math.max(minH(), Math.min(4000, h))); }
+    function applyH() { if (L.h) box.style.setProperty("--x-chart-h", clampH(L.h) + "px"); else box.style.removeProperty("--x-chart-h"); }
+    function syncChart() {
+      var el = $("chart"), w = el.clientWidth, h = el.clientHeight;
+      if (chart && w > 0 && h > 0) { try { chart.resize(w, h); } catch (e) {} }
+      try { draw(); } catch (e) {}
+    }
+    function syncSide() { if (mq.matches) side.style.height = ""; else side.style.height = main.offsetHeight + "px"; }
+    function applySide() {
+      var c = !!L.collapsed && !mq.matches;
+      body.classList.toggle("is-collapsed", c);
+      tSide.setAttribute("aria-pressed", c ? "true" : "false");
+      tSide.textContent = c ? "‹ 展开面板" : "收起面板 ›";
+    }
+    tSide.onclick = function () { L.collapsed = !L.collapsed; saveL(); applySide(); };
+    var start = null;
+    handle.addEventListener("pointerdown", function (e) {
+      if (e.button !== 0 && e.pointerType === "mouse") return;
+      e.preventDefault(); start = { y: e.clientY, h: box.getBoundingClientRect().height };
+      handle.classList.add("is-drag"); try { handle.setPointerCapture(e.pointerId); } catch (err) {}
+    });
+    handle.addEventListener("pointermove", function (e) {
+      if (!start) return; L.h = clampH(start.h + e.clientY - start.y); applyH();
+    });
+    function endDrag() { if (!start) return; start = null; handle.classList.remove("is-drag"); saveL(); }
+    handle.addEventListener("pointerup", endDrag); handle.addEventListener("pointercancel", endDrag);
+    handle.addEventListener("dblclick", function () { delete L.h; saveL(); applyH(); });
+    handle.addEventListener("keydown", function (e) {
+      if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+      e.preventDefault(); L.h = clampH(box.getBoundingClientRect().height + (e.key === "ArrowDown" ? 40 : -40)); applyH(); saveL();
+    });
+    if (window.ResizeObserver) {
+      new ResizeObserver(function () { syncChart(); }).observe($("chart"));
+      new ResizeObserver(function () { syncSide(); }).observe(main);
+    }
+    window.addEventListener("resize", function () { applyH(); syncChart(); syncSide(); });
+    if (mq.addEventListener) mq.addEventListener("change", function () { applyH(); applySide(); syncSide(); });
+    applyH(); applySide(); syncSide(); syncChart();
+  })();
   renderAll();
   newRound();
 })();
