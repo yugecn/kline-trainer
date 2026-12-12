@@ -253,6 +253,31 @@
         .x-trcheck, .x-check { min-height: 44px; }
         .x-field input { font-size: 16px !important; }
       }
+      /* phones: nothing scrolls the page sideways; bars scroll or wrap inside themselves */
+      @media (max-width: 600px) {
+        html, body { max-width: 100%; overflow-x: hidden; }
+        .x-app { overflow-x: clip; max-width: 100vw; }
+        #main, #stage, #side { min-width: 0; max-width: 100%; }
+        #side { width: 100%; padding: 14px 12px 22px; }
+        .x-chartbox { min-height: 55vh; height: var(--x-chart-h, 62vh); }
+        #transport { flex-wrap: wrap; gap: 6px; padding: 8px 10px; max-width: 100%; }
+        #transport > * { flex: none; }
+        #barcount { margin-left: 0; }
+        #tools { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; max-width: 100%; flex: 1 1 100% !important; scrollbar-width: thin; -webkit-overflow-scrolling: touch; }
+        #tools > * { flex: none; }
+        #readout { max-width: 100%; }
+        .x-app button, .x-app select, .x-app input:not([type="checkbox"]):not([type="range"]), #modal button, #modal select, #modal input:not([type="checkbox"]) { min-height: 44px; }
+        .x-app button, #modal button, .x-tool, .x-mini, .x-legrow button { min-height: 44px; min-width: 44px; }
+        .x-key, .x-wheel { display: none !important; }
+        #pPlay { min-width: 0; }
+        #modal { padding: 12px; align-items: flex-start; }
+        .x-sheet { width: 100%; max-width: calc(100vw - 24px); max-height: calc(100dvh - 24px); overflow-y: auto; overscroll-behavior: contain; padding: 18px 14px 20px; }
+        .x-sheet .x-tblwrap { max-width: 100%; }
+        .x-sfield { flex-wrap: wrap; }
+        .x-pxrow input { width: 110px; }
+      }
+      /* touch screens without hover: no wheel or keyboard hints */
+      @media (hover: none) and (pointer: coarse) { .x-key, .x-wheel { display: none !important; } }
       @media (prefers-reduced-motion: reduce) { .x-spin { animation: none; } }
     </style>
   </head>
@@ -566,18 +591,22 @@
     clearTimeout(roundTimer); roundTimer = null;
     if (!roundReady) return;
     try {
-      if (typeof T === "undefined" || !T || T.mode !== "round" || T.ended) { Store.set(ROUND_KEY, null); return; }
-      Store.set(ROUND_KEY, {
-        v: 1, symbol: T.symbol, interval: T.interval, startCur: T.startCur, cur: T.cur, lastPlay: T.lastPlay, noMore: T.noMore,
-        raw: T.raw.map(function (b) { return [b.t, b.o, b.h, b.l, b.c, b.v]; }),
-        pos: T.pos, orders: T.orders, fills: T.fills, realized: T.realized, fees: T.fees, startBalance: T.startBalance,
-        hasTraded: T.hasTraded, liquidated: T.liquidated, judge: T.judge, plan: T.plan, trades: T.trades, drawings: T.drawings, nextId: T.nextId
-      });
+      Store.set(ROUND_KEY, roundSnap());
     } catch (e) {}
   }
+  /* the in-progress round as a plain object (null when there is none); also written into exports */
+  function roundSnap() {
+    if (typeof T === "undefined" || !T || T.mode !== "round" || T.ended) return null;
+    return {
+      v: 1, symbol: T.symbol, interval: T.interval, startCur: T.startCur, cur: T.cur, lastPlay: T.lastPlay, noMore: T.noMore,
+      raw: T.raw.map(function (b) { return [b.t, b.o, b.h, b.l, b.c, b.v]; }),
+      pos: T.pos, orders: T.orders, fills: T.fills, realized: T.realized, fees: T.fees, startBalance: T.startBalance,
+      hasTraded: T.hasTraded, liquidated: T.liquidated, judge: T.judge, plan: T.plan, trades: T.trades, drawings: T.drawings, nextId: T.nextId
+    };
+  }
   function saveRoundSoon() { if (!roundTimer) roundTimer = setTimeout(saveRound, 1200); }
-  function loadRound() {
-    var s = Store.get(ROUND_KEY);
+  function loadRound(src) {
+    var s = src || Store.get(ROUND_KEY);
     if (!s || !Array.isArray(s.raw) || s.raw.length < 2 || !(s.startCur >= 0) || s.startCur >= s.raw.length) return null;
     var bars = s.raw.map(function (r) { return { t: r[0], o: r[1], h: r[2], l: r[3], c: r[4], v: r[5] }; });
     var r = makeRound("round", s.symbol, IV_MS[s.interval] ? s.interval : "15m", bars, s.startCur, FWD, s.startCur, false);
@@ -1517,6 +1546,11 @@
     if (!V || !chart) return;
     var pw = paneW(), ph = paneH();
     ctx.save(); ctx.beginPath(); ctx.rect(0, 0, pw, ph); ctx.clip();
+    try { drawBody(pw); } finally { ctx.restore(); }
+  }
+  /* repaint the overlay right away, e.g. after undo / clear, instead of waiting for the next chart event */
+  function repaint() { try { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height); draw(); } catch (e) {} }
+  function drawBody(pw) {
     drawFills();
     V.drawings.forEach(function (d) { drawItem(d, pw); });
     if (V.pending && hover) {
@@ -1537,7 +1571,6 @@
       hline(y, 0, pw, h.color, h.dash || [], on ? 2.5 : 1.5);
       label(h.text + " " + dispP(h.price) + " ⇕", pw - 4, y, h.color, "right");
     });
-    ctx.restore();
   }
   function loop() { try { draw(); } catch (e) {} try { placeLegend(); } catch (e) {} requestAnimationFrame(loop); }
   function localXY(e) { var r = box.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
@@ -1589,7 +1622,8 @@
     updDrawBtns();
     [].forEach.call(document.querySelectorAll("[data-tool]"), function (b) { b.setAttribute("aria-pressed", b.dataset.tool === (tool || "") ? "true" : "false"); });
     box.classList.toggle("x-cross", !!tool);
-    $("drawhint").textContent = tool ? TOOL_HINT[tool] : "";
+    var coarse = window.matchMedia && window.matchMedia("(hover: none) and (pointer: coarse)").matches;
+    $("drawhint").textContent = tool ? (coarse ? TOOL_HINT[tool].replace(" · Esc 退出", " · 再点工具退出").replace("在图上点", "在图上轻点") : TOOL_HINT[tool]) : "";
   }
   function stopEvt(e) { e.preventDefault(); e.stopPropagation(); }
   box.addEventListener("pointerdown", function (e) {
@@ -1708,6 +1742,9 @@
   /* execute a fill: closes the opposite side first, then opens or adds */
   function execTrade(side, qty, px, rate, type, lev) {
     var fee = qty * px * rate, p = T.pos, remaining = qty, pnl = 0, closed = 0, opened = 0, action = "";
+    /* a fee never pushes the wallet below 0 */
+    var pnlPre = p && p.side !== side ? Math.min(p.qty, qty) * (px - p.entry) * p.side : 0;
+    fee = Math.max(0, Math.min(fee, DB.balance + pnlPre));
     T.fees += fee; DB.balance -= fee; T.hasTraded = true;
     if (p && p.side !== side) {
       closed = Math.min(p.qty, remaining);
@@ -1751,13 +1788,18 @@
   }
   function finishTrade(p) {
     var net = p.tradePnl - p.tradeFees;
+    /* R needs a planned loss: the risk booked at fill, else the position's SL, else the discipline plan's SL */
+    if (!(p.risk > 0)) {
+      var slR = p.sl != null ? p.sl : p.disc && T.plan && T.plan.sl > 0 ? T.plan.sl : null;
+      if (slR != null) p.risk = p.maxQty * Math.abs(p.firstEntry - slR) + p.maxQty * p.firstEntry * TAKER + p.maxQty * slR * TAKER;
+    }
     var r = p.risk > 0 ? net / p.risk : null;
     var tr = { n: T.trades.length + 1, side: p.side, entry: p.firstEntry, net: net, r: r, disc: p.disc, risk: p.risk, openBar: p.openBar, closeBar: T.cur - T.startCur, assess: null, note: "" };
     T.trades.push(tr);
-    if (p.disc && r != null) {
+    if (r != null) {
       DB.stats.rSum += r; DB.stats.rCount++; if (r > 0) DB.stats.rWins++;
       DB.session.rSum += r; DB.session.rCount++;
-      queueModal(assessModal(tr));
+      if (p.disc) queueModal(assessModal(tr));
     }
     save();
   }
@@ -1914,21 +1956,20 @@
     } else return liquidate(at);
     save();
   }
-  /* liquidation: close at the touch with slippage, then the maintenance margin left over goes as the liquidation fee.
-     Isolated loses that position's margin; cross takes the account down with it. Balance under 1 U is a blown account. */
+  /* liquidation: close at the touch with slippage, charged at most the normal taker fee.
+     The loss plus fee never exceeds the position's margin (isolated) or the wallet (cross): a fill past the
+     bankruptcy price closes at the bankruptcy price, and the fee shrinks to whatever is left. Balance under 1 U is a blown account. */
   function liquidate(at) {
-    var p = T.pos, q = p.qty, lpx = slipPx(-p.side, at);
-    var pnl = q * (lpx - p.entry) * p.side, cfee = q * lpx * TAKER;
-    var rem = isIso(p) ? p.margin + pnl - cfee : DB.balance + pnl - cfee;
-    var lfee = Math.min(rem, MMR * q * lpx);
-    if (!isIso(p)) lfee = Math.max(0, lfee);
-    p.tradeFees += lfee; DB.balance -= lfee; T.fees += lfee;
-    var iso = isIso(p);
-    execTrade(-p.side, q, lpx, TAKER, "强平");
-    var f = T.fills[T.fills.length - 1]; f.fee += lfee; f.liqFee = lfee;
-    if (DB.balance < 1) {
+    var p = T.pos, q = p.qty, lpx = slipPx(-p.side, at), iso = isIso(p);
+    var B = Math.max(0, iso ? p.margin : DB.balance), bpx = p.entry - (p.side * B) / q;
+    if (p.side === 1 ? lpx < bpx : lpx > bpx) lpx = bpx;
+    var rem = Math.max(0, B + q * (lpx - p.entry) * p.side);
+    var rate = lpx > 0 ? Math.min(TAKER, rem / (q * lpx)) : 0;
+    execTrade(-p.side, q, lpx, rate, "强平");
+    /* cross: every forced liquidation is a blown account; isolated: only when the balance falls under 1 U */
+    if (!iso || DB.balance < 1) {
       T.liquidated = true; T.orders = [];
-      toast("爆仓！账户余额不足 1 U");
+      toast(iso ? "爆仓！账户余额不足 1 U" : "全仓强平，账户爆仓！余额重置为 10,000 U");
       endRound("爆仓");
       return "end";
     }
@@ -1948,18 +1989,19 @@
     if (T.pos) execTrade(-T.pos.side, T.pos.qty, slipPx(-T.pos.side, mark()), TAKER, "结束平仓");
     if (DB.balance < 1) T.liquidated = true;
     T.orders = []; T.ended = true; T.revealed = true; T.endReason = reason; T.watch = !T.hasTraded;
-    var pnl = DB.balance - T.startBalance; T.pnl = pnl;
+    /* a round can lose at most the balance it started with */
+    var pnl = Math.max(-T.startBalance, DB.balance - T.startBalance); T.pnl = pnl;
     var st = DB.stats, se = DB.session;
     st.rounds++; se.n++;
     if (T.hasTraded) { st.traded++; se.traded++; if (pnl > 0) { st.wins++; se.wins++; } }
     st.pnl += pnl; st.fees += T.fees; se.pnl += pnl; se.fees += T.fees;
     if (T.liquidated) { st.liqs++; se.liqs++; }
-    var rs = T.trades.filter(function (t) { return t.r != null && t.disc; });
+    var rs = T.trades.filter(function (t) { return t.r != null; });
     T.rSum = rs.length ? rs.reduce(function (s, t) { return s + t.r; }, 0) : null;
     T.hist = { at: Date.now(), symbol: T.symbol, interval: T.interval, start: T.raw[T.startCur].t, end: T.raw[T.cur].t, bars: T.cur - T.startCur, pnl: pnl, fees: T.fees, r: T.rSum, liq: T.liquidated, watch: T.watch, judge: { market: T.judge.market, dir: T.judge.dir, reason: T.judge.reason }, trades: T.trades };
     DB.history.unshift(T.hist);
     if (DB.history.length > 500) DB.history.length = 500;
-    if (T.liquidated) DB.balance = INIT;
+    if (T.liquidated) { DB.balance = INIT; resetOrderInputs(); }
     save();
     setChartData(false); renderAll();
     queueModal(roundModal(T));
@@ -2009,7 +2051,7 @@
       T.src = d.src;
       if (d.fwd.length < POST) { T.noMore = true; T.lastPlay = Math.min(T.lastPlay, bars.length - 1); }
       V = T; busy = false; saveRound();
-      setTool(null); resetDiscUI(); showSide();
+      setTool(null); resetDiscUI(); showSide(); resetOrderInputs();
       setChartData(true); setLoading(false); renderAll();
       var r = T;
       if (d.deep) d.deep.then(function (x) { prependWhenFree(r, x.bars); }).catch(function () {}).then(schedulePrefetch);
@@ -2197,18 +2239,19 @@
     return function (bx, close) {
       bx.innerHTML = "<h2>说明</h2>" +
         "<p>每一局随机抽一个币安合约和一段历史行情，屏蔽币种、日期和价格：开局那根 K 线的收盘价记为 100。开局前最多 1500 根历史都在图上，缩小或向左拖就能看到。</p>" +
-        "<h3>图表</h3><p>滚轮缩放，按住拖动平移；在右侧价格轴上拖动或滚轮可拉伸纵轴（会停止自动适应），双击价格轴恢复。手机上双指缩放。</p>" +
+        "<h3>图表</h3><p><span class=\"x-wheel\">滚轮缩放，按住拖动平移；在右侧价格轴上拖动或滚轮可拉伸纵轴（会停止自动适应），双击价格轴恢复。</span>手机上双指缩放、单指左右拖动平移；画线工具点一下图表即可落点。</p>" +
         "<p>画线：选 趋势线 / 水平线 / 斐波那契 后在图上点击，画完自动回到 光标。光标模式下可拖动已画的线；止盈、止损和挂单的价格线也能直接拖，松手后更新委托。小三角是成交点，橙色虚线是强平价。</p>" +
         "<h3>快捷键</h3><p><b>Space</b> 播放 / 暂停 · <b>→</b> 下一根 · <b>F</b> 显示全部 · <b>Esc</b> 退出画线或关闭弹窗</p>" +
         "<h3>交易</h3><p>USDT 永续，初始本金 10,000 U，数量按仓位价值（USDT）填写。吃单手续费 0.05%，挂单 0.02%，维持保证金率 0.5%。每 20 局为一场。</p>" +
         "<p><b>全仓 / 逐仓</b>：点下单面板左上角切换。全仓用整个账户余额作保证金，强平会带走几乎全部余额；逐仓每个仓位只用自己的保证金（仓位价值 ÷ 杠杆），强平只损失这部分。有持仓或挂单时不能切换模式和杠杆。</p>" +
         "<p><b>滑点</b>：市价单、止盈、止损、强平都按吃单成交并带滑点，BTC、ETH 0.01%，其他币 0.03%。限价单的价格已经穿过最新价时，立即按吃单成交，成交价不差于限价。</p>" +
         "<p><b>K 线内的成交顺序</b>：阳线按 开→低→高→收，阴线按 开→高→低→收 走一遍，限价、止损、止盈、强平按路径先碰到谁先成交。两根 K 线之间跳空越过的价位，一律按新 K 线的开盘价成交。</p>" +
-        "<p><b>强平与爆仓</b>：强平按强平价（含滑点）平掉，剩下的维持保证金作为强平费扣除。余额低于 1 U 记一次爆仓，余额重新给到 10,000 U。</p>" +
+        "<p><b>强平与爆仓</b>：强平按强平价（含滑点）平掉，只收正常吃单手续费 0.05%；亏损加手续费不会超过该仓位保证金（逐仓）或钱包余额（全仓），余额不会变成负数。全仓模式下每次强平都记一次爆仓；逐仓强平只损失该仓位保证金，余额低于 1 U 才记爆仓。爆仓后本局结束，余额重新给到 10,000 U。</p>" +
         "<p><b>止盈 / 止损</b>：勾选后若两格都空，按参考价（市价单用最新价，限价单用限价）预填止盈 +2%、止损 −1%。多空互换 把两条线镜像到另一边，盈亏比不变。下方实时显示方向、盈亏比，以及打到止盈、止损时扣手续费后的预估盈亏（未计滑点）。</p>" +
         "<h3>一局</h3><p>还没成交时可以 换一段，不算局数；有成交后只能 结束本局，持仓按市价平掉、挂单全部撤销。整局没有成交记为观望。进行中的一局会自动保存，刷新页面后接着玩。播放速度可选 0.1 到 10 秒一根，也可自定义 3 到 10 秒（可带小数）。</p>" +
         "<h3>设置</h3><p>品种范围：只抽 BTC、BTC 和 ETH、币安成交量前 30 或前 100 的 USDT 交易对（排名读取失败时用内置的 30 个主流币）。K 线周期可多选，每局从选中的周期里随机抽一个。</p>" +
         "<h3>纪律模式</h3><p>第一步判断市场状态、方向并写下可复现的进场依据；第二步在图上拖出进场、止损、目标，仓位按单笔风险反推。每笔平仓后做一次自评。</p>" +
+        "<h3>每日一题</h3><p>同一天所有人拿到同一段行情。先盲看 150 根，选方向（可附入场、止损、目标），提交后答案锁定，不能再改；随后揭晓标的与时间，并放出后面 500 根。按提交后第 +50、+100、+500 根的涨跌评分，方向以 +100 根为准。历史只保存在本机浏览器。</p>" +
         '<div class="x-sfoot"><button class="x-tbtn" type="button" id="hpClose">知道了</button></div>';
       bx.dataset.closable = "1";
       $("hpClose").onclick = close;
@@ -2376,7 +2419,12 @@
       };
       $("stRisk").onchange = function () { var v = Math.max(0.05, Math.min(100, num(this.value) || 1)); s.risk = v; this.value = v; save(); renderAll(); };
       $("stExport").onclick = function () {
-        var txt = JSON.stringify(DB, null, 1);
+        /* the round in progress travels with the export: its bars, the bar index reached and the round's PnL so far */
+        var rs = roundSnap(), out = Object.assign({}, DB, {
+          round: rs,
+          progress: { sessionRound: DB.session.n, roundBar: rs ? T.cur - T.startCur : null, roundPnl: rs ? equity() - T.startBalance : null }
+        });
+        var txt = JSON.stringify(out, null, 1);
         $("stDump").hidden = false; $("stText").value = txt;
         try {
           var a = document.createElement("a");
@@ -2396,9 +2444,23 @@
     try {
       var obj = JSON.parse(txt);
       if (!obj || typeof obj !== "object" || !obj.settings) throw new Error();
-      DB = mergeDB(defaults(), obj); curLev = DB.settings.leverage; save();
-      if (T && !T.ended) T.startBalance = DB.balance;
-      applyIndicatorVis(); resetDiscUI(true); renderAll(); toast("数据已导入");
+      var rIn = obj.round, prog = obj.progress, clean = Object.assign({}, obj);
+      delete clean.round; delete clean.progress;
+      var nr = null;
+      if (rIn && typeof rIn === "object") { try { nr = loadRound(rIn); } catch (er) { nr = null; } }
+      DB = mergeDB(defaults(), clean); curLev = DB.settings.leverage;
+      if (prog && prog.sessionRound >= 0 && !(DB.session.n >= 0)) DB.session.n = prog.sessionRound;
+      setPlaying(false); setTool(null);
+      if (nr) { T = V = nr; }
+      applyIndicatorVis();
+      if (nr) {
+        /* restore the exported round at the bar it had reached; its startBalance keeps the round's PnL */
+        if (prog && prog.roundBar >= 0) nr.cur = Math.min(Math.max(nr.startCur + prog.roundBar, nr.startCur), nr.raw.length - 1);
+        resetDiscUI(); showSide(); setChartData(true); setLoading(false);
+        if (T.nb.length - 1 - T.cur < 150) ensureFuture(T);
+      } else if (T && !T.ended) T.startBalance = DB.balance;
+      save(); saveRound();
+      resetDiscUI(!nr); renderAll(); toast(nr ? "数据已导入，已恢复进行中的一局（第 " + (T.cur - T.startCur) + " 根）" : "数据已导入");
     } catch (e) { toast("导入失败：文件格式不正确"); }
   }
   $("fileIn").onchange = function () {
@@ -2451,7 +2513,7 @@
     $("mktMsg").textContent = j.market === "无序" ? "无序行情，建议观望" : j.market === "上涨趋势" ? "顺势：只允许做多" : j.market === "下跌趋势" ? "顺势：只允许做空" : "";
     $("inReason").disabled = locked || !live;
     var len = $("inReason").value.trim().length;
-    $("reasonCnt").textContent = locked ? "" : len + " / 10 字";
+    $("reasonCnt").textContent = locked ? "" : len + " 字（至少 10）";
     $("bJudge").disabled = locked || !live || !j.market || (j.market !== "无序" && (!j.dir || len < 10));
     $("bJudge").textContent = j.market === "无序" ? "确认观望" : "确认判断";
     $("bRejudge").disabled = !locked || !live || !!T.pos;
@@ -2471,7 +2533,8 @@
   function fmtT(p) { if (p == null) return "—"; return T && T.revealed ? fmtReal((p * T.factor) / 100) : fmtN(p); }
   function renderStats() {
     var st = DB.stats, eq = T && !T.ended ? equity() : DB.balance;
-    var rp = T ? (T.ended ? T.pnl : equity() - T.startBalance) : null;
+    /* after a blown round the balance is reset, so this round's figure starts over */
+    var rp = T && !(T.ended && T.liquidated) ? (T.ended ? T.pnl : equity() - T.startBalance) : null;
     $("sEq").textContent = fmtU(eq);
     $("sRound").innerHTML = rp == null ? "—" : '<span class="' + cls(rp) + '">' + fmtU(rp, true) + "</span>";
     $("sSess").textContent = DB.session.n + "/" + SESSION;
@@ -2494,7 +2557,7 @@
     var bt = $("blindtag"), open = !!(V && V.revealed);
     bt.classList.toggle("is-open", open);
     if (!V) { $("tfLabel").textContent = "—"; $("blindNote").textContent = "标的与时间已屏蔽"; }
-    else if (open) { $("tfLabel").textContent = V.symbol + " · " + IV_CN[V.interval]; $("blindNote").textContent = dateStr(V.raw[V.startCur].t, true) + " 至 " + dateStr(V.raw[V.cur].t, true); }
+    else if (open) { $("tfLabel").textContent = V.symbol + " · " + IV_CN[V.interval]; $("blindNote").textContent = dateStr(V.raw[V.mode === "daily" ? 0 : V.startCur].t, true) + " 至 " + dateStr(V.raw[V.cur].t, true); }
     else { $("tfLabel").textContent = IV_CN[V.interval]; $("blindNote").textContent = (V.mode === "daily" ? "每日一题 " + V.date + " · " : "") + "标的与时间已屏蔽"; }
   }
   function ordRate() { return ordType === "limit" ? MAKER : TAKER; }
@@ -2526,7 +2589,6 @@
     var amt = num($("inAmt").value) || 0, maxN = maxNotional();
     $("maxL").textContent = fmtU(maxN); $("maxS").textContent = fmtU(maxN);
     $("ordCost").textContent = fmtU(amt / curLev); $("ordFee").textContent = fmtU(amt * ordRate());
-    if (document.activeElement !== $("inPct")) $("inPct").value = maxN > 0 ? Math.min(100, Math.round((amt / maxN) * 100)) : 0;
     $("pctLbl").textContent = $("inPct").value + "%";
     $("tpslWrap").hidden = disc; $("discOrdNote").hidden = !disc;
     $("tpslBox").hidden = !$("tpslOn").checked;
@@ -2632,8 +2694,8 @@
   $("trLev").onclick = function () { if (tradeLocked()) { toast("有持仓或挂单时不能切换"); return; } openSheet(levModal()); };
   $("trMode").onclick = function () { if (tradeLocked()) { toast("有持仓或挂单时不能切换"); return; } openSheet(modeModal()); };
   document.querySelectorAll("[data-tool]").forEach(function (b) { b.onclick = function () { var t = b.dataset.tool || null; setTool(t && tool !== t ? t : null); }; });
-  $("tUndo").onclick = function () { if (V) { if (V.pending) V.pending = null; else V.drawings.pop(); } updDrawBtns(); saveRoundSoon(); toast("已撤销"); };
-  $("tClear").onclick = function () { if (V) { V.drawings = []; V.pending = null; } setTool(null); saveRoundSoon(); toast("画线已清空"); };
+  $("tUndo").onclick = function () { if (V) { if (V.pending) V.pending = null; else V.drawings.pop(); } hover = null; updDrawBtns(); repaint(); saveRoundSoon(); toast("已撤销"); };
+  $("tClear").onclick = function () { if (V) { V.drawings = []; V.pending = null; } hover = null; setTool(null); repaint(); saveRoundSoon(); toast("画线已清空"); };
   $("tFit").onclick = fitAll;
   $("side").addEventListener("click", function (e) {
     var t = e.target.closest("button"); if (!t || !T) return;
@@ -2642,7 +2704,23 @@
   });
   $("trTabs").querySelectorAll("button").forEach(function (b) { b.onclick = function () { ordType = b.dataset.v; if (ordType === "limit" && T && !$("inLimit").value) $("inLimit").value = round4(mark()); renderOrderPanel(); }; });
   $("bLastPx").onclick = function () { if (T) { $("inLimit").value = round4(mark()); renderOrderPanel(); } };
-  ["inAmt", "inLimit", "inOTp", "inOSl"].forEach(function (id) { $(id).oninput = renderOrderPanel; });
+  ["inLimit", "inOTp", "inOSl"].forEach(function (id) { $(id).oninput = renderOrderPanel; });
+  /* quantity is USDT to 2 decimals; typing it sets the slider once, nothing else moves the slider */
+  function r2(v) { return Math.round(v * 100) / 100; }
+  $("inAmt").oninput = function () {
+    var v = num(this.value);
+    if (v != null && /\.\d{3,}/.test(this.value)) this.value = r2(v);
+    var amt = num(this.value) || 0, maxN = maxNotional();
+    $("inPct").value = maxN > 0 ? Math.min(100, Math.round((amt / maxN) * 100)) : 0;
+    renderOrderPanel();
+  };
+  $("inAmt").onchange = function () { var v = num(this.value); this.value = v > 0 ? r2(v) : ""; renderOrderPanel(); };
+  /* a fresh round, or a reset after a blown account: empty order fields and previews from the current available */
+  function resetOrderInputs() {
+    ["inAmt", "inLimit", "inOTp", "inOSl"].forEach(function (id) { $(id).value = ""; });
+    $("inPct").value = 0; $("pctLbl").textContent = "0%";
+    renderOrderPanel();
+  }
   $("tpslOn").onchange = function () {
     var ref = refPx();
     if (this.checked && !$("inOTp").value && !$("inOSl").value && ref > 0) { $("inOTp").value = round4(ref * 1.02); $("inOSl").value = round4(ref * 0.99); }
@@ -2655,7 +2733,7 @@
     $("inOTp").value = round4(2 * ref - tp); $("inOSl").value = round4(2 * ref - sl);
     renderOrderPanel();
   };
-  function setAmtPct(pct) { var a = Math.floor(maxNotional() * pct) / 100; $("inAmt").value = a > 0 ? a : ""; }
+  function setAmtPct(pct) { var a = r2(Math.floor(maxNotional() * pct) / 100); $("inAmt").value = a > 0 ? a.toFixed(2) : ""; }
   $("inPct").oninput = function () { if (!T) return; setAmtPct(+this.value); $("pctLbl").textContent = this.value + "%"; renderOrderPanel(); };
   $("quickPct").querySelectorAll("button").forEach(function (b) { b.onclick = function () { if (!T) return; setAmtPct(+b.dataset.v); $("inPct").value = b.dataset.v; renderOrderPanel(); }; });
   $("bLong").onclick = function () { placeManual(1); };
@@ -2679,7 +2757,12 @@
   };
   $("bRejudge").onclick = function () { if (!T) return; T.judge = { market: null, dir: null, reason: T.judge.reason, at: null }; T.plan = { entry: null, sl: null, tp: null }; syncPlanInputs(); renderAll(); };
   [["plEntry", "entry"], ["plSl", "sl"], ["plTp", "tp"], ["dEntry", "entry"], ["dSl", "sl"], ["dTp", "tp"]].forEach(function (pr) {
-    $(pr[0]).addEventListener("input", function () { if (V) { var v = num(this.value); V.plan[pr[1]] = v > 0 ? v : null; renderPlan(); renderDisc(); } });
+    $(pr[0]).addEventListener("input", function () {
+      if (!V) return;
+      var v = num(this.value);
+      if (v > 0) { v = round4(v); if (/\.\d{5,}/.test(this.value)) this.value = v; }
+      V.plan[pr[1]] = v > 0 ? v : null; renderPlan(); renderDisc();
+    });
   });
   $("plRisk").onchange = function () { var v = Math.max(0.05, Math.min(100, num(this.value) || 1)); DB.settings.risk = v; this.value = v; save(); renderAll(); };
   $("bPlan").onclick = placePlan;
@@ -2716,7 +2799,7 @@
     var LKEY = "kbt_layout", L = Store.get(LKEY) || {}, body = $("main"), main = $("stage"), side = $("side"), handle = $("chartResize"), tSide = $("tSide");
     var mq = window.matchMedia("(max-width: 820px)");
     function saveL() { Store.set(LKEY, L); }
-    function minH() { return mq.matches ? Math.round(window.innerHeight * 0.45) : 320; }
+    function minH() { return mq.matches ? Math.round(window.innerHeight * 0.55) : 320; }
     function clampH(h) { return Math.round(Math.max(minH(), Math.min(4000, h))); }
     /* default: the chart fills what is left of the first screen under the header and above the transport bar */
     function applyH() {
@@ -2730,6 +2813,13 @@
       if (chart && w > 0 && h > 0) { try { chart.resize(w, h); } catch (e) {} }
       try { draw(); } catch (e) {}
     }
+    /* after a height drag, double-click, resize or panel toggle: drop the crosshair, its axis labels and the hovered-bar legend */
+    function clearCross() {
+      try { if (chart && chart.clearCrosshairPosition) chart.clearCrosshairPosition(); } catch (e) {}
+      hover = null; legIdx = null;
+      try { updLegend(); } catch (e) {}
+      repaint();
+    }
     function syncSide() { if (mq.matches) side.style.height = ""; else side.style.height = main.offsetHeight + "px"; }
     function applySide() {
       var c = !!L.collapsed && !mq.matches;
@@ -2737,7 +2827,7 @@
       tSide.setAttribute("aria-pressed", c ? "true" : "false");
       tSide.textContent = c ? "‹ 展开面板" : "收起面板 ›";
     }
-    tSide.onclick = function () { L.collapsed = !L.collapsed; saveL(); applySide(); };
+    tSide.onclick = function () { L.collapsed = !L.collapsed; saveL(); applySide(); requestAnimationFrame(function () { syncChart(); clearCross(); }); };
     var start = null;
     handle.addEventListener("pointerdown", function (e) {
       if (e.button !== 0 && e.pointerType === "mouse") return;
@@ -2747,9 +2837,9 @@
     handle.addEventListener("pointermove", function (e) {
       if (!start) return; L.h = clampH(start.h + e.clientY - start.y); applyH();
     });
-    function endDrag() { if (!start) return; start = null; handle.classList.remove("is-drag"); saveL(); }
+    function endDrag() { if (!start) return; start = null; handle.classList.remove("is-drag"); saveL(); requestAnimationFrame(function () { syncChart(); clearCross(); }); }
     handle.addEventListener("pointerup", endDrag); handle.addEventListener("pointercancel", endDrag);
-    handle.addEventListener("dblclick", function () { delete L.h; saveL(); applyH(); });
+    handle.addEventListener("dblclick", function () { delete L.h; saveL(); applyH(); requestAnimationFrame(function () { syncChart(); clearCross(); }); });
     handle.addEventListener("keydown", function (e) {
       if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
       e.preventDefault(); L.h = clampH(box.getBoundingClientRect().height + (e.key === "ArrowDown" ? 40 : -40)); applyH(); saveL();
@@ -2759,7 +2849,7 @@
       new ResizeObserver(function () { syncSide(); }).observe(main);
       new ResizeObserver(function () { if (!L.h) applyH(); }).observe($("transport"));
     }
-    window.addEventListener("resize", function () { applyH(); syncChart(); syncSide(); });
+    window.addEventListener("resize", function () { applyH(); syncChart(); syncSide(); clearCross(); });
     if (mq.addEventListener) mq.addEventListener("change", function () { applyH(); applySide(); syncSide(); });
     applyH(); applySide(); syncSide(); syncChart();
   })();
