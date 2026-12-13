@@ -46,6 +46,9 @@
       .x-spacer { margin-left: auto; }
       .x-ghost { border: 1px solid var(--x-line) !important; border-radius: 3px; padding: 6px 11px !important; color: var(--x-dim) !important; font-size: 13px !important; white-space: nowrap; flex: none; align-self: center; }
       .x-ghost:hover { color: var(--x-chalk) !important; border-color: var(--x-faint) !important; }
+      .x-alink { font-family: inherit; line-height: inherit; text-decoration: none !important; background: none; display: inline-flex; align-items: center; justify-content: center; }
+      .x-alink:focus-visible { outline: 2px solid var(--x-verdict); outline-offset: 2px; }
+      @media (max-width: 760px) { .x-alink { min-width: 44px; min-height: 44px; } }
       .x-note { padding: 6px 20px; font-size: 12px; color: var(--x-breach); background: var(--x-raise); border-bottom: 1px solid var(--x-line); }
 
       /* main: chart stage + order side */
@@ -298,6 +301,7 @@
         <button class="x-ghost" type="button" id="btnStats">统计</button>
         <button class="x-ghost" type="button" id="btnSettings">设置</button>
         <button class="x-ghost" type="button" id="btnHelp">说明</button>
+        <a class="x-ghost x-alink" href="a/">A股</a>
       </div>
       <div class="x-note" id="storeNote" hidden>浏览器存储不可用，进度只保存在本次打开中。请在 设置 → 导出数据 手动保存。</div>
 
